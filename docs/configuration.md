@@ -15,7 +15,8 @@ File: `backend/world-view/src/main/resources/application.yaml`. Database credent
 | `spring.kafka.producer.value-serializer` | `JacksonJsonSerializer` | turns `RssEntryDto` into JSON before sending |
 | `logging.level.org.hibernate.SQL` | `debug` | logs every SQL statement Hibernate runs (with `?` for values, so no data in logs). Uses the normal logger, unlike `spring.jpa.show-sql`. Turn off in prod; switch on there with the env var `LOGGING_LEVEL_ORG_HIBERNATE_SQL=DEBUG` (see [deployment.md](deployment.md#later)) |
 | `npr.feed.url` | `https://feeds.npr.org/1014/rss.xml` | NPR Politics feed |
-| `world-view.scheduling.enabled` | not set (= `true`) | read by `SchedulingConfig` (`@ConditionalOnProperty`, `matchIfMissing = true`). `false` turns off all `@Scheduled` jobs |
+| `world-view.scheduling.enabled` | `true` | read by `SchedulingConfig` (`@ConditionalOnProperty`, `matchIfMissing = true`, so leaving it out also means `true`). `false` turns off all `@Scheduled` jobs |
+| `world-view.cors.allowed-origins` | `http://localhost:4200` | read by `WebConfig`. Browser origins allowed to call `/api/**` (`GET` only). Comma-separated for several. In production: the page's own domain, or unused if page and API share one origin. See [decision 10](decisions.md#10-frontend-reaches-the-api-through-cors-not-a-dev-proxy) |
 
 Kafka broker settings live in `kafka/server.properties` (KRaft, PLAINTEXT on 9092, controller on 9093, internal-topic replication factor 1). See [decisions.md](decisions.md#1-single-kafka-broker-internal-topic-replication-factor-1).
 
