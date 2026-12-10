@@ -84,3 +84,36 @@ Why things are the way they are. Newest at the bottom. Each entry: what was deci
 - **Why 400, not clamping:** a bad value is almost always a client bug; a clear message fixes it fastest. Not a security measure on its own: `page`/`limit` are `int` (non-numbers are rejected by Spring before our code runs) and values are bound parameters, so SQL injection isn't possible here. Request flooding is handled by rate limiting at deploy time (proxy/Cloudflare), noted for the cost review.
 - **Tests:** service unit test (Mockito), controller `@WebMvcTest` (no database), `contextLoads` (wiring), and a `@DataJpaTest` against dev Postgres. That one runs in a rolled-back transaction and saves stories dated in 2100 so they're always newest, whatever real rows exist. It's the only test that catches `Asc` typed instead of `Desc`.
 - **Later ideas, not built:** urgent/top stories as a new field (`breaking`) or endpoint (`/api/news/top`); `GET /api/news/{id}`.
+
+## 10. Frontend reaches the API through CORS, not a dev proxy
+
+**Branch:** `feature/frontend-news-list`
+
+- **Decision:** the Angular app calls the API with a full base URL (dev: `http://localhost:8080`), and Spring allows it with CORS: only `/api/**`, only `GET`, allowed origins read from a property (dev: `http://localhost:4200`). No Angular dev proxy.
+- **Why the problem exists:** the browser treats `localhost:4200` and `localhost:8080` as different origins (scheme + host + port), so it hides responses from another origin unless the server allows it. The browser enforces this, not the server: curl and the planned voice assistant are never affected. CORS protects users' browsers; it isn't a lock on the API.
+- **Why CORS over a proxy:** both work. A dev proxy avoids the problem (every request goes through `:4200`, so there's never a cross-origin request), and it's a fine, common choice. CORS was picked for learning, the same reason Kafka is kept: understand the error, the headers and the fix, instead of only opening the gate with `*`.
+- **Why narrow + a property:** `*` lets any website's scripts read the API in a visitor's browser, and browsers refuse it together with credentials anyway. A property means prod only needs a different value, with no code change.
+- **Consequence:** the frontend needs a per-environment API base URL. In production, if the page and the API share one origin (a reverse proxy, or Spring serving the built files), the CORS config is simply unused; if the frontend is on another domain, set the allowed origin to that domain. Which setup prod uses is decided at the cost review (see [deployment.md](deployment.md)). Tested with MockMvc: an allowed origin gets `Access-Control-Allow-Origin`, any other origin doesn't.
+
+## 11. Frontend layout and tests: folders by layer, separate files, behaviour-only tests
+
+**Branch:** `feature/frontend-news-list`
+
+- **Decision:** under `src/app/`, group by layer like the backend: `models/` (`story.ts`, `page-response.ts`: TypeScript interfaces matching the API records), `services/` (`news.service.ts`: the HTTP call only), `components/<name>/` (one folder per component). Every component is 4 files: `.ts`, `.html`, `.scss`, `.spec.ts`; no inline `template:`/`styles:`. Files are created by hand, not with `ng g`. Component state lives in signals.
+- **Why by layer:** it mirrors `controller/`, `service/`, `dto/` in the backend, so things are where you'd expect while learning Angular. Angular's style guide prefers grouping by feature (`news/`, `weather/`); for an app this size either works, and moving folders later is cheap.
+- **Why separate files:** inline HTML and CSS inside the `.ts` file gets hard to read and maintain. Component styles are scoped by Angular, so a component's `.scss` can't leak onto other pages.
+- **Why by hand:** standalone components need no registration, so `ng g c` only saves typing and adds placeholder content (`<p>… works!</p>`, a "should create" test) that has to be deleted anyway.
+- **Why signals:** Angular 21 apps are zoneless by default; changing a plain field inside an HTTP callback doesn't reliably re-render, a signal does.
+- **Types:** `publishedAt` is a `string` (JSON has no date type; Spring sends the `Instant` as ISO-8601), formatted with the `date` pipe in the template. `id` is a `number`.
+- **Tests (Vitest):** the service with `provideHttpClientTesting()` + `HttpTestingController` (fake HTTP backend: URL, `GET`, params, response passed through, `verify()`), the component with a fake `NewsService` (`vi.fn()`), asserting on the **rendered DOM**: stories shown, "Load more" only when `hasNext`, next page appended, error message on failure. Same split as the backend (`MockMvc` vs `@MockitoBean`). Not tested: CSS and layout (checked by eye), "should create", snapshots. Call `await fixture.whenStable()` before reading the DOM.
+
+## 12. npm safety: exact lockfile, no install scripts, freeze until deploy
+
+**Branch:** `feature/frontend-news-list`
+
+- **Decision:** install with `npm ci` only (exact `package-lock.json` versions, integrity-checked, lockfile never changed). `frontend/.npmrc` sets `ignore-scripts=true`, so packages can't run code during install. Versions stay frozen while developing locally; **before deploying** (cost review, roadmap 9), dependencies on **both** sides (npm and Maven) are updated on purpose with a cool-down, audited, tested and committed on their own. No `npm audit fix`.
+- **Why `ci` and no scripts:** most npm supply-chain attacks (e.g. the 2025 `chalk`/`debug` hijack, the Shai-Hulud worm) steal tokens through install scripts or ride in on a freshly published version that `npm install` picks up from a `^` range. `ci` blocks the second, `ignore-scripts` the first. Angular's packages with install scripts (`esbuild`, `@parcel/watcher`, `lmdb`, `msgpackr-extract`) ship prebuilt binaries and work without them; if one ever doesn't, `npm rebuild <package>` runs just that one.
+- **Why freeze now:** the first `npm audit` (2026-11-23, lockfile from 2026-07-14) reported 45 advisories. 39 are in build/test tools that only run on the dev machine, mostly bugs in internet-facing servers (the dev server listens on `localhost`). The 6 in Angular itself need SSR or i18n, neither used. Nothing is deployed, so there are no users to protect yet. `npm audit signatures`: all 468 installed packages have verified registry signatures.
+- **Why update before deploy:** a lockfile protects against *new* bad versions but not *known* holes, which are public and pile up (45 in four months). Small deliberate updates beat a big late jump.
+- **How to update:** `npm update --before=<date two weeks ago>` resolves versions as of that date (a cool-down: hijacked releases are usually caught within days) and stays within the `package.json` ranges (no major upgrade). Then `npm audit`, review `git diff package.json package-lock.json`, run the tests, commit as `Chore: update frontend dependencies`. Commands in [cheatsheet.md](cheatsheet.md#npm-frontend).
+- **Note:** an accidental `npm ci` with scripts on 2026-11-23 was checked afterwards: only those four packages' scripts ran, each just locating its prebuilt binary; lockfile unchanged. Deleting `node_modules` wouldn't undo a script that already ran, so the response is "check what ran", not "reinstall".

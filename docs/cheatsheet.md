@@ -180,6 +180,29 @@ Run from `backend/world-view`. Always `./mvnw` (project-pinned, checksum-verifie
 ./run_test.sh 2>&1 | grep -E 'profile is active|scheduling-1'   # check the context test stays quiet
 ```
 
+## npm (frontend)
+
+Run from `frontend/`. Install scripts are off (`frontend/.npmrc`: `ignore-scripts=true`), see [decision 12](decisions.md#12-npm-safety-exact-lockfile-no-install-scripts-freeze-until-deploy).
+
+```bash
+npm ci                         # install exactly what package-lock.json says (use this, not npm install)
+npm ci --ignore-scripts        # same, if .npmrc is missing: no install-time code runs
+npm audit signatures           # packages signed by the registry? (detects tampering)
+npm audit                      # installed versions vs known security advisories
+npm test -- --watch=false      # run Vitest once (without the flag it watches; q or Ctrl+C to stop)
+npm start                      # dev server on http://localhost:4200, rebuilds on every save
+npx ng build                   # one-off production build into dist/ (checks everything compiles)
+npx prettier --write src       # format all files under src/ (2 → 4 spaces, quotes, blank lines)
+npx prettier --check src       # only report unformatted files, change nothing
+```
+
+- `npx` runs a tool from this project's `node_modules` (the locked version), not a global install.
+
+- **Don't** run `npm audit fix` or a bare `npm update`: both grab the newest versions, which is when hijacked releases are live.
+- **Updating on purpose** (before deploying): `npm update --before=YYYY-MM-DD` (a date two weeks ago) → `npm audit` → `git diff package.json package-lock.json` → run tests → commit on its own.
+- `npm test -- …`: the `--` passes the flags through npm to `ng test`.
+- If a build fails with an esbuild error: `npm rebuild esbuild` (runs that one package's script only).
+
 ## Calling the API
 
 With the backend running (`./run_backend.sh`):
