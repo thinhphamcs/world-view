@@ -28,3 +28,9 @@ logging:
 npr:
   feed:
     url: https://feeds.npr.org/1014/rss.xml
+
+world-view:
+  cors:
+    allowed-origins: http://localhost:4200
+  scheduling:
+    enabled: true
