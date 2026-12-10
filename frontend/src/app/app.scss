@@ -1,0 +1,21 @@
+// The page shell: header bar and the centred reading column.
+
+header {
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+
+    h1 {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 16px;
+        font-size: 1.5rem;
+        letter-spacing: -0.02em;
+    }
+}
+
+main {
+    // ~70 characters per line is the comfortable reading width.
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 24px 16px 48px;
+}

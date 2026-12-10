@@ -1,1 +1,58 @@
-/* You can add global styles to this file, and also import other style files */
+// Global styles: colours, font and page basics shared by every component.
+// Colours are CSS variables, so dark mode only has to swap the values.
+
+:root {
+    --bg: #fbfaf7;
+    --surface: #ffffff;
+    --text: #1d1d1f;
+    --text-muted: #5f6368;
+    --border: #e4e2dc;
+    --accent: #1a56db;
+    --badge-bg: #eef2ff;
+    --badge-text: #3730a3;
+    --error-bg: #fdecec;
+    --error-text: #9b1c1c;
+
+    color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #121212;
+        --surface: #1c1c1e;
+        --text: #ececec;
+        --text-muted: #a1a1aa;
+        --border: #2c2c2e;
+        --accent: #7aa2ff;
+        --badge-bg: #26294a;
+        --badge-text: #c7d2fe;
+        --error-bg: #3b1616;
+        --error-text: #fca5a5;
+    }
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    // The operating system's own font: no download, looks native everywhere.
+    font-family:
+        system-ui,
+        -apple-system,
+        'Segoe UI',
+        Roboto,
+        sans-serif;
+    font-size: 17px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+}
+
+a {
+    color: inherit;
+}
