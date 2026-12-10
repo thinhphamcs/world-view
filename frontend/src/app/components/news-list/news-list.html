@@ -1,0 +1,26 @@
+@if (error()) {
+    <p class="error">Couldn't load the news. Please try again later.</p>
+}
+@for (story of stories(); track story.id) {
+    <article class="story">
+        <h2 class="story-title">
+            <a [href]="story.link" target="_blank" rel="noopener noreferrer">
+                {{ story.title }}
+            </a>
+        </h2>
+        <p class="story-summary">
+            {{ story.summary }}
+        </p>
+        <p class="story-meta">
+            <span class="source-badge">
+                {{ story.sourceName }}
+            </span>
+            <span>
+                {{ story.publishedAt | date: 'medium' }}
+            </span>
+        </p>
+    </article>
+}
+@if (hasNext()) {
+    <button type="button" class="load-more" (click)="loadMore()">Load More</button>
+}
