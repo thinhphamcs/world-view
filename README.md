@@ -41,6 +41,7 @@ An ad-free, paywall-free news dashboard. RSS news, weather alerts, and trending 
       │
       ▼
  Angular news list (CORS allows :4200), Load more, error message  ✅ done
+ Header: logo + source tabs (/news/npr, 🚧 /soon)                  ✅ done
 ```
 
 ## 4. Docs
@@ -112,13 +113,15 @@ world-view/
     └── src/
         ├── environments/      # apiBaseUrl: '' (prod, same origin) / http://localhost:8080 (development)
         └── app/
-            ├── app.ts|html|scss       # shell: header + <router-outlet />
-            ├── app.routes.ts          # '' → NewsList
+            ├── app.ts|html|scss       # shell: header (logo + source tabs) + <router-outlet />
+            ├── app.routes.ts          # /news/npr → NewsList, /soon → ComingSoon; '' and unknown → /news/npr
             ├── app.config.ts          # provideRouter, provideHttpClient
             ├── models/                # Story, PageResponse<T> (match the API records)
             ├── services/news.service.ts       # GET /api/news?page=&limit= → Observable<PageResponse<Story>>
-            └── components/news-list/          # stories in signals, Load more (appends), error message
-                                               # each component: .ts, .html, .scss, .spec.ts
+            └── components/
+                ├── news-list/                 # stories in signals, Load more (appends), "caught up" at the end, error message
+                └── coming-soon/               # the 🚧 tab: what's planned next
+                                               # each component: .ts, .html, .scss (+ .spec.ts where it has behaviour)
 ```
 
 ## 6. Running locally
@@ -174,6 +177,7 @@ Rough order. Each item maps to one branch.
    - ✅ **`chore/jacoco`**: coverage report at `target/site/jacoco/index.html` after every test run. It found `RssFeedService.fetchLatestEntries` untested, which now has a test via a `file:` URL. See [decision 8](docs/decisions.md#8-jacoco-coverage-report-a-tool-not-a-target).
 5. ✅ **`feature/rest-api`**: `GET /api/news?page=…&limit=…`, newest first, client-agnostic JSON. See [decision 9](docs/decisions.md#9-rest-api-get-apinews-own-response-records-limit-max-25).
 6. ✅ **`feature/frontend-news-list`**: Angular news list, text-first (headline linking to the original, summary, source badge, time), newest first, Load more while `hasNext`, error message on failure. Backend allows the dev origin with CORS. See [decisions 10–12](docs/decisions.md#10-frontend-reaches-the-api-through-cors-not-a-dev-proxy).
-7. **More sources**: more RSS feeds (make `NprFeedProperties` a list), then weather alerts, trending topics, audio/radio player. Possibly topic tags from `entry.getCategories()`.
+   - ✅ **`feature/frontend-design`**: header with a text logo linking home and source tabs (`NPR`, `🚧` → a "coming soon" panel), each tab its own URL, active tab highlighted by `routerLinkActive`; source pill removed from stories, date as `Dec 9, 2026 9:07 PM` in a `<time>`, "You're all caught up on NPR." at the end of the list. Reddit and Spotify dropped. See [decisions 13–14](docs/decisions.md#13-logo-a-text-wordmark-that-links-home-no-image-logo).
+7. **More sources**: more RSS feeds (make `NprFeedProperties` a list, add `?source=` to the API and `news/:source` in the frontend), then weather alerts, trending topics, maybe a radio player. Possibly topic tags from `entry.getCategories()`.
 8. **Later: voice assistant client** that reads news briefings aloud (why summaries are plain text, see [decision 3](docs/decisions.md#3-client-agnostic-api-plain-text-summaries)).
 9. **Before deploying: cost review**. Budget ~$20–30/year. Deciding question: is there a home machine with 4–8 GB RAM? Yes → Kafka at home; no → Hybrid. See [docs/deployment.md](docs/deployment.md). Also update and audit dependencies on both sides first ([decision 12](docs/decisions.md#12-npm-safety-exact-lockfile-no-install-scripts-freeze-until-deploy)).
