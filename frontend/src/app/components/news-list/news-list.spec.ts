@@ -100,4 +100,20 @@ describe('NewsList', () => {
         const page = fixture.nativeElement as HTMLElement;
         expect(page.querySelector('.error')).not.toBeNull();
     });
+
+    it('render_lastPage_showsCaughtUpWithSource', async () => {
+        fakeNewsService.getNews.mockReturnValue(of({...fakePage, items: [{...fakePage.items[0], sourceName: 'PBS'}]}));
+        const fixture = TestBed.createComponent(NewsList);
+        await fixture.whenStable();
+        const page = fixture.nativeElement as HTMLElement;
+        expect(page.querySelector('.caught-up')?.textContent).toContain('caught up on PBS');
+    });
+
+    it('render_requestFails_hidesCaughtUp', async () => {
+        fakeNewsService.getNews.mockReturnValue(throwError(() => new Error('Server down')));
+        const fixture = TestBed.createComponent(NewsList);
+        await fixture.whenStable();
+        const page = fixture.nativeElement as HTMLElement;
+        expect(page.querySelector('.caught-up')).toBeNull();
+    });
 });

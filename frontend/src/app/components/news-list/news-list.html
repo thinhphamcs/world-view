@@ -12,15 +12,17 @@
             {{ story.summary }}
         </p>
         <p class="story-meta">
-            <span class="source-badge">
-                {{ story.sourceName }}
-            </span>
-            <span>
-                {{ story.publishedAt | date: 'medium' }}
-            </span>
+            <time [attr.datetime]="story.publishedAt">
+                {{ story.publishedAt | date: 'MMM d, y h:mm a' }}
+            </time>
         </p>
     </article>
 }
 @if (hasNext()) {
     <button type="button" class="load-more" (click)="loadMore()">Load More</button>
+}
+@else if (stories().length > 0) {
+    <p class="caught-up">
+        You're all caught up on {{ stories()[0].sourceName }}
+    </p>
 }

@@ -1,4 +1,4 @@
-// One card per story, a small source label, and the Load more / error states.
+// One card per story with its publish date, and the Load more / error states.
 
 .story {
     padding: 20px 0;
@@ -29,24 +29,11 @@
     margin: 0 0 10px;
 }
 
+// Just the publish date now: the active tab says which source this is.
 .story-meta {
-    display: flex;
-    align-items: center;
-    gap: 10px;
     margin: 0;
     color: var(--text-muted);
     font-size: 0.85rem;
-}
-
-.source-badge {
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--badge-bg);
-    color: var(--badge-text);
-    font-weight: 600;
-    font-size: 0.75rem;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
 }
 
 .load-more {
@@ -65,6 +52,24 @@
     &:focus-visible {
         border-color: var(--accent);
         color: var(--accent);
+    }
+}
+
+// The end of the list: quiet, centred, with a short line on each side.
+.caught-up {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 32px 0 0;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+
+    &::before,
+    &::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--border);
     }
 }
 
