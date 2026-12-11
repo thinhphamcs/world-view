@@ -1,5 +1,17 @@
 <header>
-    <h1>World View</h1>
+    <div class="header-inner">
+        <h1>
+            <a class="brand" routerLink="/">World View</a>
+        </h1>
+        <nav class="tabs" aria-label="News sources">
+            <a class="tab" routerLink="/news/npr" routerLinkActive="active">
+                NPR
+            </a>
+            <a class="tab" routerLink="/soon" routerLinkActive="active" aria-label="Coming Soon" title="Coming Soon">
+                🚧
+            </a>
+        </nav>
+    </div>
 </header>
 <main>
     <router-outlet />
