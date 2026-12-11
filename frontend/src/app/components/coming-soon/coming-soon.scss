@@ -1,0 +1,39 @@
+// The 🚧 tab's panel: a small "under construction" card listing what's next.
+
+.coming-soon {
+    padding: 24px;
+    // A dashed border hints "work in progress" without shouting.
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+}
+
+.coming-soon-title {
+    margin: 0 0 16px;
+    font-size: 1.2rem;
+    line-height: 1.35;
+}
+
+.coming-soon-list {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+
+        // Our own bullet: a small accent-coloured dot instead of the browser's default.
+        &::before {
+            content: '';
+            flex-shrink: 0;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--accent);
+        }
+    }
+}
