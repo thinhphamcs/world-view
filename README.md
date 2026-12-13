@@ -1,5 +1,9 @@
 # world-view
 
+[![backend](https://github.com/thinhphamcs/world-view/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/thinhphamcs/world-view/actions/workflows/backend.yml) [![frontend](https://github.com/thinhphamcs/world-view/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/thinhphamcs/world-view/actions/workflows/frontend.yml)
+
+41 backend tests (~98% line coverage, JaCoCo) · 13 frontend tests · run on every PR to `dev` and `main` ([decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down))
+
 ## 1. What this project is
 
 An ad-free, paywall-free news dashboard. RSS news, weather alerts, and trending topics, plus an audio/radio player, all in one place. The backend is a client-agnostic news API: the Angular dashboard is the first client, a home voice assistant is a planned second one.
@@ -59,6 +63,7 @@ An ad-free, paywall-free news dashboard. RSS news, weather alerts, and trending 
 ```
 world-view/
 ├── README.md                  # this file
+├── .github/workflows/         # CI: backend.yml (Postgres service, ./mvnw test), frontend.yml (npm ci, npm test)
 ├── docker-compose.yml         # postgres + kafka
 ├── .env                       # NOT committed — POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
 ├── kafka/
@@ -162,6 +167,8 @@ Prerequisites: Java 17, Docker Desktop (running), Node for the frontend. Maven i
    ```
    The dev build calls `http://localhost:8080`; the backend allows that origin with CORS ([decision 10](docs/decisions.md#10-frontend-reaches-the-api-through-cors-not-a-dev-proxy)). More npm commands in the [cheatsheet](docs/cheatsheet.md#npm-frontend).
 
+**CI:** every PR into `dev` or `main` (and every merge into them) runs both test suites on GitHub Actions, each on a fresh machine: `backend` with its own throwaway Postgres, `frontend` with `npm ci`. Both checks must pass before merging. See [decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down) and the [cheatsheet](docs/cheatsheet.md#github-actions-ci).
+
 To check the data in Postgres and Kafka, see [docs/cheatsheet.md](docs/cheatsheet.md). If port 8080 is already in use, find the process with `lsof -nP -iTCP:8080 -sTCP:LISTEN`.
 
 ## 7. Roadmap
@@ -181,3 +188,4 @@ Rough order. Each item maps to one branch.
 7. **More sources**: more RSS feeds (make `NprFeedProperties` a list, add `?source=` to the API and `news/:source` in the frontend), then weather alerts, trending topics, maybe a radio player. Possibly topic tags from `entry.getCategories()`.
 8. **Later: voice assistant client** that reads news briefings aloud (why summaries are plain text, see [decision 3](docs/decisions.md#3-client-agnostic-api-plain-text-summaries)).
 9. **Before deploying: cost review**. Budget ~$20–30/year. Deciding question: is there a home machine with 4–8 GB RAM? Yes → Kafka at home; no → Hybrid. See [docs/deployment.md](docs/deployment.md). Also update and audit dependencies on both sides first ([decision 12](docs/decisions.md#12-npm-safety-exact-lockfile-no-install-scripts-freeze-until-deploy)).
+   - **First: `chore/ci-pipeline`** (next): GitHub Actions runs backend and frontend tests on every PR. Then the cost review, then deploy.
