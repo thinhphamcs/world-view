@@ -203,6 +203,22 @@ npx prettier --check src       # only report unformatted files, change nothing
 - `npm test -- …`: the `--` passes the flags through npm to `ng test`.
 - If a build fails with an esbuild error: `npm rebuild esbuild` (runs that one package's script only).
 
+## GitHub Actions (CI)
+
+Workflows live in `.github/workflows/` ([decision 15](decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down)). Results: the PR's checks, or the repo's **Actions** tab.
+
+```bash
+git ls-remote --tags https://github.com/actions/checkout   # every tag of an action with its commit SHA (read-only)
+node --version                                             # local Node version (CI uses the same major, '26')
+```
+
+- **Pinning an action:** take the highest full `vX.Y.Z` tag (not `v7`: that one moves). If the tag also has a line ending in `^{}`, use that SHA (the commit; the other is the tag object). Write `uses: actions/<name>@<40-char SHA> # vX.Y.Z`, no quotes.
+- **Verify the SHA** a second way: `https://github.com/actions/<name>/commit/vX.Y.Z` opens that tag's commit; the full SHA is in the address bar. Both must match. Take SHAs from the official repo's tags only: GitHub shows fork commits under the original repo's URL too.
+- **Check the owner:** `actions/` (GitHub's org, with an s). `action/…` is someone else's account (typosquatting).
+- **Compare two files** in VS Code: right-click the first → *Select for Compare*, right-click the second → *Compare with Selected*. Catches copy-paste leftovers.
+- **Workflow keys are strict:** an unknown key (`permission`, `use`) makes the whole file invalid; YAML itself won't complain. Most of them are plural: `permissions`, `jobs`, `steps`, `services`, `uses`, `ports`.
+- A run needs a trigger: pushing a feature branch alone runs nothing; opening a PR into `dev`/`main` does.
+
 ## Calling the API
 
 With the backend running (`./run_backend.sh`):
