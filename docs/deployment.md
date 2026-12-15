@@ -1,60 +1,99 @@
 # Deployment and cost
 
-Nothing is deployed yet. This page collects what we know so the **cost review** (roadmap item 9) can be a quick decision. All prices are rough estimates. Check current pricing before deciding.
+Nothing is deployed yet. The **cost review** (roadmap 9) is done: this page is the plan, the costs and what each later chat has to build. Why each piece was chosen: [decision 16](decisions.md#16-production-aws-ec2-ipv6-only-behind-cloudflare-frontend-on-s3--cloudfront-hybrid-54year). Prices are rough (us-east-1, checked 2026-12); check them again in the console before buying.
 
-## Budget and goal
+## The plan
 
-- **Budget: about $20–30 per year** for production.
-- Production only has to serve news to the dashboard and the voice assistant.
-- Kafka is for learning and can stay **local** in Docker on the dev machine.
+```
+            visitors (IPv4 or IPv6)
+               │                       │
+   world-view.com                api.world-view.com
+   (Cloudflare DNS, grey cloud)  (Cloudflare proxy, orange cloud, Full strict)
+               │                       │  IPv6 only
+               ▼                       ▼
+   CloudFront ─► S3 (private)    ┌──── EC2 t4g.micro (1 GB, ARM, 8 GB gp3) ────┐
+   Angular build, HTTPS (ACM)    │  Docker                                      │
+                                 │   ├─ Spring Boot (direct mode, HTTPS with    │
+                                 │   │   a Cloudflare Origin Certificate)  ─────│──► feeds.npr.org
+                                 │   └─ Postgres                                │
+                                 │  timer: pull new image, restart, prune  ─────│──► Docker Hub
+                                 │  nightly pg_dump  ───────────────────────────│──► S3 (private backups)
+                                 └──────────────────────────────────────────────┘
 
-## What costs money
+   GitHub Actions ──► Docker Hub (backend image)       never connects to EC2
+   GitHub Actions ──► S3 + CloudFront (frontend files, OIDC login)
+```
 
-- **Storage is cheap.** A story is about 1–2 KB. One feed adds roughly 50–100 new stories a day, so about 70 MB per feed per year. Disk storage is in the cents.
-- **The always-on server is the real cost.** The poller runs every 15 minutes, so the machine runs 24/7. RAM is what drives the price:
-
-| Setup | RAM needed |
+| Piece | Choice |
 |---|---|
-| Spring Boot + Postgres (no Kafka) | ~1 GB |
-| Spring Boot + Postgres + Kafka (single broker, small heap) | ~2–4 GB |
+| Host | AWS EC2 `t4g.micro` (1 GB RAM, ARM) |
+| Runs | Docker: Spring Boot + Postgres containers, no Kafka |
+| Disk | EBS 8 GB gp3, Docker log cap, `docker image prune` on deploy |
+| Address | IPv6 only (free), no public IPv4 |
+| API in front | Cloudflare proxy at `api.world-view.com`, SSL mode **Full (strict)** |
+| Frontend | S3 (private) + CloudFront at `world-view.com` |
+| Backend deploys | pull-based: GitHub → Docker Hub, server pulls on a timer |
+| Frontend deploys | GitHub → S3 + CloudFront cache clear, OIDC |
+| Backups | nightly `pg_dump` → private S3 bucket, 30-day lifecycle |
+| Messaging | Hybrid: `direct` in prod, `kafka` only on the dev machine |
+| Prod database | starts empty |
+| Cost guard | AWS Budget email alert at $10/month |
 
-- Managed services (AWS RDS, AWS MSK) cost far more than running the same software in Docker on one machine. MSK alone is hundreds of dollars per month: out of the question.
-- Optional extras: a domain name (~$10–15/year, not needed if only you and the voice assistant use it); reaching the server away from home can be free with a VPN like Tailscale.
+## Cost
 
-## Options
+| Item | ~Per year |
+|---|---|
+| EC2 `t4g.micro`, 1-year EC2 Instance Savings Plan (~$0.0053/h, no upfront) | ~$46 |
+| EBS 8 GB gp3 | ~$8 |
+| Public IPv4 | $0 (IPv6 only) |
+| Postgres | $0 (same machine) |
+| S3 (backups + frontend files) | cents |
+| CloudFront, ACM certificate, Cloudflare proxy, Docker Hub, AWS Budgets | $0 |
+| **AWS total** | **~$54** |
+| Domain `world-view.com` (Cloudflare) | already paid, renews yearly |
 
-| Option | Without Kafka (~1 GB) | With Kafka (~2–4 GB) | Notes |
-|---|---|---|---|
-| **Home server** (old laptop, mini PC, Raspberry Pi 5) | ~$5–15/year electricity | about the same | one-time hardware cost (or $0 with an old laptop); sits next to the voice assistant |
-| **Free tier** (e.g. Oracle Cloud Always Free ARM) | $0 | $0 if available | instances are often sold out |
-| **Budget VPS** | ~$15–30/year with yearly deals | ~$50–120/year | deals come and go |
-| **AWS EC2** | t3.micro ~$90/year after free tier | t3.small/medium ~$180–360/year | over budget with Kafka |
+- **Year one is ~$57:** the first month runs on-demand (~$7) until everything works; **then** buy the Savings Plan (Billing → Savings Plans → EC2 Instance Savings Plan, family `t4g`, region, 1 year, no upfront). The year is paid even if the server stops.
+- **Budget:** ~$54/year for AWS plus the domain, raised from ~$20–30 because AWS was chosen on purpose (decision 16).
 
-**At home, Kafka is nearly free. In the cloud, it multiplies the cost roughly 3–10×.**
+What it would have cost otherwise (for reference):
 
-## The deciding question
+| Instead of | It would be | ~Per year |
+|---|---|---|
+| IPv6 only | an Elastic IP (public IPv4) | +$44 |
+| Savings Plan | on-demand | +$28 |
+| Postgres on EC2 | RDS | +$140–170 |
+| Hybrid | Kafka in prod (`t4g.small`/`medium`, 2–4 GB) | +$75–220 |
+| S3 + CloudFront | — | (Cloudflare Pages would also be $0) |
 
-**Is there a home machine with 4–8 GB of RAM?**
+## Watch out: things that add a bill
 
-- **Yes** → keep Kafka in production, at home.
-- **No** → **Hybrid** (current favorite).
+| Surprise | Cost | Avoid / fix |
+|---|---|---|
+| Elastic IP not attached to a running server | ~$3.65/month | release it |
+| A test server or disk left running | $5–30/month | delete it |
+| NAT gateway (some wizards create one by default) | ~$32/month | not needed: delete it |
+| EBS snapshots | per GB-month | not used, backups go to S3 |
+| CloudWatch log storage | per GB | not used, logs stay in Docker (capped) |
+| Bots flooding the API | traffic | Cloudflare rate-limit rule |
+| Leaked AWS keys (crypto mining) | hundreds+ in days | OIDC and IAM roles, no long-lived keys; the $10 budget alert catches it within a day |
+| Docker Hub pull limits | — | a check every ~15 min should be well within them; a free account raises them. Confirm in the deploy chat |
 
 ## Hybrid
 
-Production runs in `direct` mode on the smallest/cheapest machine; Kafka runs only locally in Docker for learning (`kafka` mode). Same code, a flag decides the path.
+Production runs in `direct` mode; Kafka runs only locally in Docker for learning (`kafka` mode). Same code, a flag decides the path.
 
 | | Production | Local (dev machine) |
 |---|---|---|
 | Flag | `direct` | `kafka` |
 | Kafka | not installed | in Docker, when wanted |
-| Postgres | production database | separate local database |
-| Cost | smallest server | free |
+| Postgres | production database (starts empty) | separate local database |
+| Cost | ~$54/year | free |
 
 Rules:
-- **Keep the databases separate.** The dev machine never writes to production.
+- **Keep the databases separate.** The dev machine never writes to production, not even a one-time copy.
 - **Test both paths.** Production never runs the Kafka path, so tests must keep it working.
 
-## If we drop Kafka in production: refactor plan
+## Refactor plan for `direct` mode (prep chat)
 
 Only `RssEntryProducer` and `RssEntryConsumer` know about Kafka; the scheduler hands entries off in one line. Estimated at about half a day including tests:
 
@@ -63,15 +102,25 @@ Only `RssEntryProducer` and `RssEntryConsumer` know about Kafka; the scheduler h
 3. Move "skip if incomplete/duplicate, else save" from `RssEntryConsumer` into a service, e.g. `RssEntryService.saveIfNew(dto)`. The consumer calls it.
 4. New `DirectRssEntryPublisher` implementing the interface by calling `saveIfNew` directly.
 5. The flag: a property like `world-view.messaging: kafka | direct` plus `@ConditionalOnProperty` on the producer, consumer and direct publisher. In `direct` mode, also exclude Kafka auto-configuration so Spring doesn't try to reach a broker.
-6. A production Docker Compose file (or compose profile) without the Kafka service.
+6. A production Docker Compose file (or compose profile) without the Kafka service (Docker chat).
 
 Unchanged: feed service, mapper, DTO, entity, repository, REST API, frontend.
 
+## What each later chat builds
+
+| Chat | Deployment work |
+|---|---|
+| **Prep** | dependency update + audit (decision 12), prod profile/config (SQL log off, CORS origin `https://world-view.com`, prod `apiBaseUrl` `https://api.world-view.com`), Flyway vs `ddl-auto`, `.nvmrc`, the `direct` refactor above |
+| **Docker** | backend Dockerfile (ARM-compatible image), prod compose (Spring + Postgres, no Kafka), Docker log size cap, Spring serving HTTPS from a certificate file |
+| **Deploy + CD** | AWS Budget alert first; EC2 in an IPv6-only subnet, security group open to Cloudflare's IP ranges only; Cloudflare DNS (orange `api`, grey apex) + Origin Certificate + Full (strict); a quick check that IPv4 visitors reach the site; GitHub → Docker Hub workflow + the pull timer (pull, restart, prune); S3 + CloudFront (private bucket, ACM certificate, `index.html` error rule) + GitHub → S3 workflow with OIDC; backup bucket + nightly `pg_dump` + IAM role; prod secrets; path filters (decision 15); Savings Plan after a month |
+
 ## Later
 
-- **Retention rule:** delete stories older than N days (30/90) to cap storage. Old news isn't useful to the voice assistant anyway.
+- **Retention rule:** delete stories older than N days (30/90) to cap storage. Old news isn't useful to the voice assistant anyway. Optional; disk isn't the reason (~70 MB per feed per year).
 - **Prod logging:** turn off the per-query SQL log in a prod profile (`logging.level.org.hibernate.SQL: info`). To debug, switch it on temporarily with the env var `LOGGING_LEVEL_ORG_HIBERNATE_SQL=DEBUG` and restart; no code change. Slow queries can be logged by Postgres itself (`log_min_duration_statement`).
-- **Rate limiting** for the public API (`/api/news`) at the proxy or Cloudflare, not in app code. See [decision 9](decisions.md#9-rest-api-get-apinews-own-response-records-limit-max-25).
-- **Prod credentials (CD chat):** the prod DB password is **random and long**, generated once (`openssl rand -base64 32` or a password manager), stored in GitHub secrets and on the server, never in the repo. Same for deploy/SSH keys; prefer OIDC short-lived tokens if the host supports them. (CI's test database uses fake values in the workflow instead, see [decision 15](decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down).)
-- **Deploy impact on users.** Plan: a **simple restart** (stop old container, start new). Spring Boot takes ~10–30 s to start; during that gap API calls fail. An open page stays up (Angular is already in the browser) and shows the error message until the backend is back; a page load or refresh in the gap fails too if Spring serves the frontend. No data is lost: stories live in Postgres and the app polls on startup. Fine for a personal app; deploy at a quiet moment. **Zero downtime (blue-green/rolling)**: start the new version beside the old, switch the proxy once its health check passes, stop the old one; needs ~2× RAM for a minute, so only if it ever matters. Even then: **API changes stay additive** (old tabs still run the old frontend, see [decision 9](decisions.md#9-rest-api-get-apinews-own-response-records-limit-max-25)), and **schema changes** need a plan (no `ddl-auto: update` in prod; decide at prep).
-- **Frontend URLs need an `index.html` fallback.** Pages like `/news/npr` and `/soon` exist only in Angular's router (in the browser), not as files or backend endpoints. `ng serve` handles this in development; in production, whatever serves the built frontend (nginx, Spring, a static host) must answer unknown non-`/api` paths with `index.html`, or a refresh or shared link on `/news/npr` gives a 404. See [decision 14](decisions.md#14-header-logo--source-tabs-no-all-tab-a--tab-for-whats-coming).
+- **Rate limiting** for the public API (`/api/news`) with a Cloudflare rule, not in app code. See [decision 9](decisions.md#9-rest-api-get-apinews-own-response-records-limit-max-25).
+- **Prod credentials (CD chat):** the prod DB password is **random and long**, generated once (`openssl rand -base64 32` or a password manager), stored on the server, never in the repo. GitHub logs in to AWS with **OIDC** (short-lived tokens, no stored AWS keys); the server reaches S3 through an **IAM role**; the only long-lived secret in GitHub is a Docker Hub access token (push only). No SSH key in GitHub, because GitHub never connects to the server. (CI's test database uses fake values in the workflow instead, see [decision 15](decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down).)
+- **Deploy impact on users.** Backend: a **simple restart** (the timer stops the old container and starts the new one). Spring Boot takes ~10–30 s to start; during that gap API calls fail and an open page shows the error message until the backend is back. The page itself keeps loading, because the frontend lives on CloudFront, not on the server. No data is lost: stories live in Postgres and the app polls on startup. **Zero downtime (blue-green/rolling)** would need ~2× RAM for a minute; only if it ever matters. Even then: **API changes stay additive** (old tabs still run the old frontend, see [decision 9](decisions.md#9-rest-api-get-apinews-own-response-records-limit-max-25)), and **schema changes** need a plan (no `ddl-auto: update` in prod; decided at prep).
+- **Frontend URLs need an `index.html` fallback.** Pages like `/news/npr` and `/soon` exist only in Angular's router (in the browser), not as files. `ng serve` handles this in development; in production a CloudFront error rule answers missing files with `/index.html` and status 200, or a refresh or shared link on `/news/npr` gives an error. See [decision 14](decisions.md#14-header-logo--source-tabs-no-all-tab-a--tab-for-whats-coming).
+- **IPv4 fallback:** if something the server needs turns out to speak IPv4 only, attach an Elastic IP to the same server (+$44/yr). Nothing to rebuild.
+- **Later options:** RDS instead of Postgres on EC2 (dump/restore + a new `SPRING_DATASOURCE_URL`); revisit Spot once backups have been tested.
