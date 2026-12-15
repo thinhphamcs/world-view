@@ -1,0 +1,159 @@
+# Decisions
+
+Why things are the way they are. Newest at the bottom. Each entry: what was decided, why, and what it means for the code.
+
+---
+
+## 1. Single Kafka broker, internal-topic replication factor 1
+
+**Branch:** `feature/kafka-producer` (end-to-end check)
+
+- **Decision:** run one KRaft broker and set the internal-topic replication factor (e.g. `__consumer_offsets`) to 1 in `kafka/server.properties`.
+- **Why:** the default of 3 can't be met by a single broker. Consumer groups then fail with `FIND_COORDINATOR` timeouts and nothing gets consumed.
+- **Consequence:** fine for local development. Not a production-grade Kafka setup (no redundancy), which matches the plan to run Kafka locally for learning (see [deployment.md](deployment.md)).
+
+## 2. No images
+
+**Branch:** `feature/expand-entity`
+
+- **Decision:** don't store or display images from feeds. The dashboard is text-first: headline, summary, source, time, link back to the original.
+- **Why:** feed photos are often licensed from agencies (AP, Getty, Reuters), so the publisher can't pass on rights to them. Hotlinking is a legal gray area (Perfect 10 v. Amazon vs. Goldman v. Breitbart); re-hosting is clearly worse. Images also add nothing for the voice client (decision 3), and they make parsing messier (enclosures, `media:` tags, `<img>` inside HTML).
+- **Consequence:** no `imageUrl` field. If a screen-based client ever needs one, it's a single nullable column to add later. A source badge/label can provide visual variety instead.
+
+## 3. Client-agnostic API, plain-text summaries
+
+**Branch:** `feature/expand-entity`
+
+- **Decision:** world-view is a news backend. The Angular dashboard is the first client; a home voice assistant ("what's the news?") is a planned second one. Summaries are stored as **plain text**, with HTML stripped server-side.
+- **Why:** text-to-speech would read markup and entities aloud (`<p>`, "amp"). Cleaning once in the backend means every client gets clean text.
+- **Consequence:** `RssEntryMapper` runs the description through jsoup (decision 5). The REST API (roadmap step 5) should return clean JSON with paging/limit, not something shaped only for Angular.
+
+## 4. `title` and `summary` are required, stored as `TEXT NOT NULL`
+
+**Branch:** `feature/expand-entity`
+
+- **Decision:** an entry needs **both** a title and a summary; null or blank counts as missing. Both columns are `TEXT NOT NULL`.
+- **Why required:** a briefing that is sometimes headline + story and sometimes just a headline is choppy, and a summary without a headline gives the dashboard nothing to show. "Blank" matters because a description containing only `<img>` becomes `""` after HTML stripping.
+- **Why `TEXT`:** in Postgres, `TEXT` and `VARCHAR(n)` are stored and perform the same. A length limit would only make `save()` throw on an unusually long value and lose the story. Storage depends on the actual content, not the type.
+- **Where it's enforced:** `RssEntryDto.isComplete()` is the single rule. The **scheduler** skips incomplete entries with a warning before they reach Kafka; the **consumer** checks again (old messages from before the change, or any other producer). The `NOT NULL` constraint is only the last safety net. `isComplete()` is `@JsonIgnore`d so Jackson doesn't add a `"complete"` field to the JSON.
+- **Consequence:** the existing dev rows had no title, and Postgres can't add a `NOT NULL` column to a table that already has rows, so the dev table was dropped. The poller refills it.
+
+## 5. jsoup for HTML → text
+
+**Branch:** `feature/expand-entity`
+
+- **Decision:** use jsoup's `Jsoup.parse(html).text()` instead of a regex.
+- **Why:** a regex like `<[^>]*>` doesn't decode entities (`&amp;` stays) and breaks on tricky HTML. jsoup is the standard Java HTML parser: mature, MIT-licensed, no transitive dependencies. It also collapses whitespace and keeps words apart across block elements.
+- **Consequence:** one new dependency (`org.jsoup:jsoup`). `toPlainText` must handle a `null` value itself, because `Jsoup.parse(null)` throws.
+
+## 6. Kafka/direct switch: deliberately not built yet
+
+**Branch:** `feature/expand-entity` (discussion)
+
+- **Decision:** don't add a `kafka` vs `direct` feature flag now.
+- **Why:** it's only needed if the cost review picks Hybrid or no-Kafka production (see [deployment.md](deployment.md)). Building it now means two code paths to test before there's any benefit (YAGNI). It stays cheap to add later, because only `RssEntryProducer` and `RssEntryConsumer` know about Kafka.
+- **Consequence:** when needed: a property like `world-view.messaging: kafka | direct` plus `@ConditionalOnProperty`. The rough refactor plan is in [deployment.md](deployment.md).
+
+## 7. Context test uses a `test` profile (no side effects)
+
+**Branch:** `chore/test-profile`
+
+- **Decision:** keep `WorldViewApplicationTests` (`contextLoads`) and run it with a `test` profile: scheduling off (`world-view.scheduling.enabled: false`, read by `@ConditionalOnProperty` on `SchedulingConfig`), Kafka listener `auto-startup: false`, and `ddl-auto: validate` against the dev Postgres.
+- **Why keep the test:** unit tests build classes by hand, so they never catch wiring bugs: a typo in a repository method name, a bad entity mapping, a bean Spring can't create, config that doesn't bind. Only starting the context does.
+- **Why the profile:** before, the test ran the real scheduler (polled NPR and sent 10 real Kafka messages), started the consumer, and could change the dev schema (`ddl-auto: update`). The side effects happened on background threads *after* the test passed, so they were easy to miss.
+- **Why dev Postgres + `validate`, not H2 or Testcontainers:** zero new dependencies, real Postgres. `validate` only reads the schema, and with the scheduler and listener off nothing writes. H2 is a fake Postgres (the entity uses `columnDefinition = "TEXT"`). Testcontainers is the better tool for real repository tests later, and can be decided then.
+- **Consequence:** the test needs Postgres up and `.env` (`./run_test.sh`), and the `rss_entry` table must exist, so on a fresh Docker volume run the backend once first. Kafka isn't needed. As a bonus, an entity change that the dev table doesn't have yet now fails the test instead of silently altering the table. Checked by breaking it on purpose: `enabled: true` brings back a `[scheduling-1]` fetch; renaming a column to `titlex` fails with `Schema validation: missing column`.
+
+## 8. JaCoCo coverage report: a tool, not a target
+
+**Branch:** `chore/jacoco`
+
+- **Decision:** add `jacoco-maven-plugin` (build plugin only, not in the app jar) with two executions: `prepare-agent` (attaches the recorder to the test JVM via Surefire's `argLine`) and `report` bound to the **`test`** phase, so `./mvnw test` writes `target/site/jacoco/index.html`. No minimum-coverage check (`jacoco:check`) that fails the build.
+- **Why:** the report is for **finding untested code** (red lines). A target number invites tests written to turn lines green rather than to check behaviour, and green only means "ran", not "asserted". `report` defaults to the `verify` phase, which `./mvnw test` never reaches, hence the explicit phase.
+- **Consequence:** the Spring Boot parent doesn't manage JaCoCo, so its version is pinned explicitly in `pom.xml` (verified on Maven Central). The first report found `RssFeedService.fetchLatestEntries` untested; it's now tested without the network by pointing `NprFeedProperties` at the fixture via a `file:` URL. Remaining red is deliberate: `main()` and `SchedulingConfig` (off in the test profile, decision 7). `RssEntry.getId()` was red until the REST API (decision 9) started using it.
+
+
+## 9. REST API: `GET /api/news`, own response records, `limit` max 25
+
+**Branch:** `feature/rest-api`
+
+- **Decision:** `GET /api/news?page=…&limit=…` returns stories newest first (`publishedAt` desc, then `id` desc). Each item is a `Story` record (`id`, `title`, `summary`, `link`, `sourceName`, `publishedAt`), wrapped in a generic page record of our own (`items`, `page`, `size`, `totalElements`, `totalPages`, `hasNext`). `page` defaults to `0`, `limit` defaults to `20`, max `25`. Out-of-range values (`page < 0`, `limit < 1`, `limit > 25`) get a **400** with a plain message; a page past the end is a 200 with empty `items`.
+- **Why our own words:** sources each have their own term (RSS "items", Reddit "posts"). The API describes news, not where it came from, so a new source changes nothing for clients. "News" has no singular, hence `/api/news` for the list and `Story` for one item. The table is still `rss_entry`; that's internal.
+- **Why own records instead of the entity, `RssEntryDto` or Spring's `Page`:** the JSON is a contract with every client (Angular now, voice assistant later). The entity ties it to the database, `RssEntryDto` ties it to Kafka, and serializing `Page` as-is ties it to Spring internals that can change on an upgrade (Spring Data logs a warning about it). Spring still does the tedious part (`PageRequest`, `LIMIT/OFFSET`, `COUNT`, `page.map`); our wrapper only copies the values out. Adding a field later is safe for clients; renaming or removing one is not.
+- **Why a derived query (`findAllByOrderByPublishedAtDescIdDesc(Pageable)`):** the sort is fixed in the repository, so clients can't sort by arbitrary fields, and Spring checks the method name at startup (`contextLoads` catches a typo). `id` is the tie-breaker: feed items often share a timestamp, and without it rows can repeat or vanish between pages.
+- **Why 400, not clamping:** a bad value is almost always a client bug; a clear message fixes it fastest. Not a security measure on its own: `page`/`limit` are `int` (non-numbers are rejected by Spring before our code runs) and values are bound parameters, so SQL injection isn't possible here. Request flooding is handled by rate limiting at deploy time (proxy/Cloudflare), noted for the cost review.
+- **Tests:** service unit test (Mockito), controller `@WebMvcTest` (no database), `contextLoads` (wiring), and a `@DataJpaTest` against dev Postgres. That one runs in a rolled-back transaction and saves stories dated in 2100 so they're always newest, whatever real rows exist. It's the only test that catches `Asc` typed instead of `Desc`.
+- **Later ideas, not built:** urgent/top stories as a new field (`breaking`) or endpoint (`/api/news/top`); `GET /api/news/{id}`.
+
+## 10. Frontend reaches the API through CORS, not a dev proxy
+
+**Branch:** `feature/frontend-news-list`
+
+- **Decision:** the Angular app calls the API with a full base URL (dev: `http://localhost:8080`), and Spring allows it with CORS: only `/api/**`, only `GET`, allowed origins read from a property (dev: `http://localhost:4200`). No Angular dev proxy.
+- **Why the problem exists:** the browser treats `localhost:4200` and `localhost:8080` as different origins (scheme + host + port), so it hides responses from another origin unless the server allows it. The browser enforces this, not the server: curl and the planned voice assistant are never affected. CORS protects users' browsers; it isn't a lock on the API.
+- **Why CORS over a proxy:** both work. A dev proxy avoids the problem (every request goes through `:4200`, so there's never a cross-origin request), and it's a fine, common choice. CORS was picked for learning, the same reason Kafka is kept: understand the error, the headers and the fix, instead of only opening the gate with `*`.
+- **Why narrow + a property:** `*` lets any website's scripts read the API in a visitor's browser, and browsers refuse it together with credentials anyway. A property means prod only needs a different value, with no code change.
+- **Consequence:** the frontend needs a per-environment API base URL. In production, if the page and the API share one origin (a reverse proxy, or Spring serving the built files), the CORS config is simply unused; if the frontend is on another domain, set the allowed origin to that domain. Which setup prod uses is decided at the cost review (see [deployment.md](deployment.md)). Tested with MockMvc: an allowed origin gets `Access-Control-Allow-Origin`, any other origin doesn't.
+
+## 11. Frontend layout and tests: folders by layer, separate files, behaviour-only tests
+
+**Branch:** `feature/frontend-news-list`
+
+- **Decision:** under `src/app/`, group by layer like the backend: `models/` (`story.ts`, `page-response.ts`: TypeScript interfaces matching the API records), `services/` (`news.service.ts`: the HTTP call only), `components/<name>/` (one folder per component). Every component is 4 files: `.ts`, `.html`, `.scss`, `.spec.ts`; no inline `template:`/`styles:`. Files are created by hand, not with `ng g`. Component state lives in signals.
+- **Why by layer:** it mirrors `controller/`, `service/`, `dto/` in the backend, so things are where you'd expect while learning Angular. Angular's style guide prefers grouping by feature (`news/`, `weather/`); for an app this size either works, and moving folders later is cheap.
+- **Why separate files:** inline HTML and CSS inside the `.ts` file gets hard to read and maintain. Component styles are scoped by Angular, so a component's `.scss` can't leak onto other pages.
+- **Why by hand:** standalone components need no registration, so `ng g c` only saves typing and adds placeholder content (`<p>… works!</p>`, a "should create" test) that has to be deleted anyway.
+- **Why signals:** Angular 21 apps are zoneless by default; changing a plain field inside an HTTP callback doesn't reliably re-render, a signal does.
+- **Types:** `publishedAt` is a `string` (JSON has no date type; Spring sends the `Instant` as ISO-8601), formatted with the `date` pipe in the template. `id` is a `number`.
+- **Tests (Vitest):** the service with `provideHttpClientTesting()` + `HttpTestingController` (fake HTTP backend: URL, `GET`, params, response passed through, `verify()`), the component with a fake `NewsService` (`vi.fn()`), asserting on the **rendered DOM**: stories shown, "Load more" only when `hasNext`, next page appended, error message on failure. Same split as the backend (`MockMvc` vs `@MockitoBean`). Not tested: CSS and layout (checked by eye), "should create", snapshots. Call `await fixture.whenStable()` before reading the DOM.
+
+## 12. npm safety: exact lockfile, no install scripts, freeze until deploy
+
+**Branch:** `feature/frontend-news-list`
+
+- **Decision:** install with `npm ci` only (exact `package-lock.json` versions, integrity-checked, lockfile never changed). `frontend/.npmrc` sets `ignore-scripts=true`, so packages can't run code during install. Versions stay frozen while developing locally; **before deploying** (cost review, roadmap 9), dependencies on **both** sides (npm and Maven) are updated on purpose with a cool-down, audited, tested and committed on their own. No `npm audit fix`.
+- **Why `ci` and no scripts:** most npm supply-chain attacks (e.g. the 2025 `chalk`/`debug` hijack, the Shai-Hulud worm) steal tokens through install scripts or ride in on a freshly published version that `npm install` picks up from a `^` range. `ci` blocks the second, `ignore-scripts` the first. Angular's packages with install scripts (`esbuild`, `@parcel/watcher`, `lmdb`, `msgpackr-extract`) ship prebuilt binaries and work without them; if one ever doesn't, `npm rebuild <package>` runs just that one.
+- **Why freeze now:** the first `npm audit` (2026-11-23, lockfile from 2026-07-14) reported 45 advisories. 39 are in build/test tools that only run on the dev machine, mostly bugs in internet-facing servers (the dev server listens on `localhost`). The 6 in Angular itself need SSR or i18n, neither used. Nothing is deployed, so there are no users to protect yet. `npm audit signatures`: all 468 installed packages have verified registry signatures.
+- **Why update before deploy:** a lockfile protects against *new* bad versions but not *known* holes, which are public and pile up (45 in four months). Small deliberate updates beat a big late jump.
+- **How to update:** `npm update --before=<date two weeks ago>` resolves versions as of that date (a cool-down: hijacked releases are usually caught within days) and stays within the `package.json` ranges (no major upgrade). Then `npm audit`, review `git diff package.json package-lock.json`, run the tests, commit as `Chore: update frontend dependencies`. Commands in [cheatsheet.md](cheatsheet.md#npm-frontend).
+- **Note:** an accidental `npm ci` with scripts on 2026-11-23 was checked afterwards: only those four packages' scripts ran, each just locating its prebuilt binary; lockfile unchanged. Deleting `node_modules` wouldn't undo a script that already ran, so the response is "check what ran", not "reinstall".
+
+## 13. Logo: a text wordmark that links home, no image logo
+
+**Branch:** `feature/frontend-design`
+
+- **Decision:** "World View" in the header is styled text only (a wordmark, no icon: a CSS globe dot was tried and felt like too much), wrapped in a link to `/` (`routerLink`). No image or SVG logo for now.
+- **Why text:** fits the text-first direction: sharp at any size, follows dark mode through the colour variables, and screen readers (and later the voice assistant) read it as "World View". System fonts mean no font licence either.
+- **Why a link:** "click the logo to go home" is what people expect, and it gives the pointer cursor for a real reason. The text cursor isn't hidden with `user-select: none`, which would change the look without adding any behaviour.
+- **Why no image logo:** a real logo needs designing first. Anything taken from the web (image searches, "free logo" sites) carries copyright risk, and a look similar to another brand carries trademark risk. A wordmark we make ourselves has neither. Easy to swap for an SVG later.
+- **Note for hosting:** trademarks also cover names, and "World View" / "Worldview" are used by others. Low risk for a personal, non-commercial page. Check the USPTO trademark search before any monetising or branding.
+
+## 14. Header: logo + source tabs, no "All" tab, a 🚧 tab for what's coming
+
+**Branch:** `feature/frontend-design`
+
+- **Decision:** the header is `World View  [NPR]  🚧`. Each news source is a tab and the active one is highlighted. There is no "All" tab: you always view one source. The logo goes to the default (first) source. The last tab is a 🚧 icon on its own: clicking it replaces the list with a short "more sources under construction" panel listing what's planned.
+- **Why the logo stays:** the logo is the site's identity and the tabs filter news; home will later hold more than news (weather alerts, trending). Same pattern as most news readers.
+- **Why tabs with only one source:** the header gets its final shape now, and adding a source later is just one more tab. Filtering by source (`?source=` on the API) comes with the second source (roadmap 7).
+- **Why the 🚧 tab:** shows visitors (and recruiters) the project is actively maintained, with a concrete "what's next". A bare `+` was rejected: it usually means "add your own feed", which would feel like a broken promise. The emoji is a character from the visitor's own system font, not a shipped image, so there's no licence question; it renders slightly differently per OS. Icon-only means it needs an accessible name (`aria-label`) and a tooltip (`title`), since a screen reader would otherwise just say "construction sign".
+- **Sources dropped:** Reddit and Spotify, because of their tightened API and content restrictions. Radio is a maybe. More public RSS feeds (e.g. BBC, PBS), weather alerts and trending topics stay planned.
+- **Each tab has its own URL:** `/news/npr` and `/soon`; `/` and any unknown address (`**` catch-all) go to `/news/npr`. Visitors still just click tabs: the address bar updates by itself. Why: the browser's Back button works between tabs, links can be shared or bookmarked, and Angular's `routerLinkActive` highlights the active tab from the URL, so there's no "which tab is active" state to keep by hand. `/news/:source` is ready for more sources.
+- **Story meta line:** the NPR source pill is removed once the tabs exist (the active tab already says the source; `sourceName` stays in the API). The date is plain grey text in a `<time>` element whose `datetime` attribute carries the raw `publishedAt`, so browsers and screen readers know it's a date. Date shown as `Dec 9, 2026 9:07 PM` (`date` pipe pattern `'MMM d, y h:mm a'`): no seconds. It's NPR's publish time, shown in the visitor's time zone. The voice assistant won't read this text: it gets `publishedAt` from the API and formats it for speech itself.
+- **End of the list:** when there's nothing more to load (`hasNext` false) and stories are on screen, the list ends with *"You're all caught up on NPR."* The source name comes from the stories themselves (`stories()[0].sourceName`), so it works per tab without extra routing. Not "come back in 15 minutes": the poll timing is a backend detail and doesn't promise new stories. **When a second source exists,** add a second line pointing to the other tabs (e.g. *"Check out PBS for more news."*); not now, because the only other tab is 🚧 and that would lead nowhere. Getting new stories without a browser reload is the Refresh button's job (open buttons question).
+
+## 15. CI with GitHub Actions: two workflows, tests only, locked down
+
+**Branch:** `chore/ci-pipeline`
+
+- **Decision:** two workflow files, `.github/workflows/backend.yml` and `frontend.yml`, each with one job, `backend-tests` and `frontend-tests`. They run on `pull_request` into `dev`/`main` **and** on `push` to `dev`/`main`, in parallel on separate runners. CI only **tests**; nothing is built for release or deployed (deploy only ever from `main`, decided in the CD chat). Both checks are **required** on `dev` and `main` (ruleset), so a red PR can't be merged and nothing is pushed directly.
+- **Why two files:** backend (Java/Maven) and frontend (Node/Angular) share nothing, so each file reads on its own and gets its own check, badge and Actions tab. GitHub's built-in `paths:` filter works per workflow, not per job, so two files also allow "only test what changed" later without a third-party action.
+- **Why no path filters yet:** both workflows run in parallel (~3 min, free), so skipping one saves minutes, not waiting time. A required check whose workflow is skipped by a filter stays "waiting" and blocks the merge. Filters come with CD, where "a frontend change doesn't redeploy the backend" is worth it.
+- **Why test PRs into `dev` too, not only `main`:** feature branches are for experimenting; `dev` should always work. A break is caught on the PR that caused it, not five PRs later at `dev → main`.
+- **Why unique job names:** a ruleset matches a required check by the **job name alone** (the PR page shows `backend / backend-tests`, but only `backend-tests` is matched). With both jobs called `test`, a required `test` could be satisfied by either workflow, so a red frontend could slip through behind a green backend. Job ids are therefore unique across all workflows (`chore/ci-job-names`). The workflow `name` (`backend`, `frontend`) is only a display label; badges use the file name.
+- **Why the `push` trigger as well:** tests the branch as it really is after a merge (catches two PRs that pass alone but break together), and badges only read runs on the branch itself (PR runs belong to the PR's branch).
+- **Postgres in CI:** a `postgres:16` **service container** inside the backend job (same tag as docker-compose), started before the steps and deleted with the runner. Only `contextLoads` and `RssEntryRepositoryTest` need it; Kafka isn't needed (mocks, listener off in the test profile); the frontend needs no database (faked `NewsService`, `HttpTestingController`).
+- **Creating `rss_entry`:** the CI database starts empty, so the `./mvnw test` step sets `SPRING_JPA_HIBERNATE_DDL_AUTO=update` (OS env vars beat `application-test.yaml`). In CI `validate` can't check anything anyway: on an empty database the only source of the schema is the entity. Locally, `validate` keeps catching entity/table drift ([decision 7](#7-context-test-uses-a-test-profile-no-side-effects)). `update`, not `create`: the two tests start two Spring contexts, and `create` would drop and recreate the table for each. A schema.sql was rejected (a second copy of the schema). Flyway is the real answer for prod and is decided in the prep chat; if adopted, this override goes away.
+- **Credentials:** fixed, obviously fake values written in `backend.yml` (not the local `.env` values), not GitHub secrets. The database lives for minutes, only inside the runner, and holds only test rows; random-per-run would add YAML (service containers start before steps) for no gain. Same as GitHub's own Postgres example. **A secret is something that grants access to something real**: GitHub secrets are kept for the prod DB password and deploy credentials (CD chat), so that list means "the things that matter".
+- **Supply chain:** only GitHub's own actions (`actions/checkout`, `actions/setup-java`, `actions/setup-node`), each **pinned to a full commit SHA** with the version as a comment (tags can be moved, as in the March 2025 `tj-actions/changed-files` hijack); `permissions: contents: read`; `persist-credentials: false` on checkout; `pull_request`, never `pull_request_target`; `npm ci` and `./mvnw` only (`.npmrc`'s `ignore-scripts` applies in CI too); caching through the setup actions' built-in `cache:` option, no extra action. SHA updates are manual, on purpose ([decision 12](#12-npm-safety-exact-lockfile-no-install-scripts-freeze-until-deploy)).
+- **Coverage:** the JaCoCo report is generated in CI (decision 8) but **not uploaded**: working solo, the same report is already local, and an upload adds an action to pin. No coverage gate (decision 8 unchanged). No live coverage badge either: Codecov/Coveralls mean a third-party service, action and token; a self-made badge needs write permission or a token. Instead the README states the test counts and coverage in one line, updated by hand with the test counts.
+- **Badges:** one per workflow (backend, frontend) for `main`, at the top of the README, for visitors and recruiters. They show "no status" until the first run on `main`.

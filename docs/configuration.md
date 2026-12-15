@@ -1,0 +1,34 @@
+# Configuration (`application.yaml`)
+
+File: `backend/world-view/src/main/resources/application.yaml`. Database credentials come from `.env` at the repo root (not committed), loaded by `run_backend.sh` / `run_test.sh`.
+
+| Key | Value | Notes |
+|-----|-------|-------|
+| `spring.datasource.url` | `jdbc:postgresql://localhost:5432/${POSTGRES_DB}` | creds from `.env` |
+| `spring.jpa.hibernate.ddl-auto` | `update` | Hibernate creates/updates `rss_entry` from the entity on startup. It adds columns but won't add a `NOT NULL` column to a table that already has rows |
+| `spring.kafka.bootstrap-servers` | `localhost:9092` | |
+| `spring.kafka.consumer.group-id` | `world-view-consumer-group` | committed offsets are stored per group |
+| `spring.kafka.consumer.auto-offset-reset` | `earliest` | a **new** consumer group starts from the oldest message; an existing group continues after its committed offset |
+| `spring.kafka.consumer.value-deserializer` | `JacksonJsonDeserializer` | turns JSON messages into `RssEntryDto` |
+| `spring.json.value.default.type` | `net.thinhpham.world_view.dto.RssEntryDto` | fallback type for messages without a type header |
+| `spring.json.trusted.packages` | `net.thinhpham.world_view.dto` | only classes in this package may be deserialized |
+| `spring.kafka.producer.value-serializer` | `JacksonJsonSerializer` | turns `RssEntryDto` into JSON before sending |
+| `logging.level.org.hibernate.SQL` | `debug` | logs every SQL statement Hibernate runs (with `?` for values, so no data in logs). Uses the normal logger, unlike `spring.jpa.show-sql`. Turn off in prod; switch on there with the env var `LOGGING_LEVEL_ORG_HIBERNATE_SQL=DEBUG` (see [deployment.md](deployment.md#later)) |
+| `npr.feed.url` | `https://feeds.npr.org/1014/rss.xml` | NPR Politics feed |
+| `world-view.scheduling.enabled` | `true` | read by `SchedulingConfig` (`@ConditionalOnProperty`, `matchIfMissing = true`, so leaving it out also means `true`). `false` turns off all `@Scheduled` jobs |
+| `world-view.cors.allowed-origins` | `http://localhost:4200` | read by `WebConfig`. Browser origins allowed to call `/api/**` (`GET` only). Comma-separated for several. In production: the page's own domain, or unused if page and API share one origin. See [decision 10](decisions.md#10-frontend-reaches-the-api-through-cors-not-a-dev-proxy) |
+
+Kafka broker settings live in `kafka/server.properties` (KRaft, PLAINTEXT on 9092, controller on 9093, internal-topic replication factor 1). See [decisions.md](decisions.md#1-single-kafka-broker-internal-topic-replication-factor-1).
+
+
+## Test profile (`application-test.yaml`)
+
+File: `backend/world-view/src/test/resources/application-test.yaml`, turned on by `@ActiveProfiles("test")` on `WorldViewApplicationTests`. Spring layers it **on top of** `application.yaml`, so it only lists the keys that differ. (Don't name it `application.yaml`: in test resources that would replace the main file instead of overriding it.)
+
+| Key | Test value | Why |
+|-----|-----------|-----|
+| `spring.jpa.hibernate.ddl-auto` | `validate` | Hibernate checks that `rss_entry` matches the entity and never changes it. Fails if a column is missing |
+| `spring.kafka.listener.auto-startup` | `false` | the `@KafkaListener` container is created (wiring checked) but never connects |
+| `world-view.scheduling.enabled` | `false` | no NPR poll, so nothing is sent to Kafka |
+
+See [decisions.md](decisions.md#7-context-test-uses-a-test-profile-no-side-effects).

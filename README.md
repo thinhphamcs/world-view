@@ -1,2 +1,191 @@
 # world-view
-Ad-free, paywall-free news dashboard - RSS, weather alerts, and trending topics with audio/radio player, all in once place.
+
+[![backend](https://github.com/thinhphamcs/world-view/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/thinhphamcs/world-view/actions/workflows/backend.yml) [![frontend](https://github.com/thinhphamcs/world-view/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/thinhphamcs/world-view/actions/workflows/frontend.yml)
+
+41 backend tests (~98% line coverage, JaCoCo) · 13 frontend tests · run on every PR to `dev` and `main` ([decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down))
+
+## 1. What this project is
+
+An ad-free, paywall-free news dashboard. RSS news, weather alerts, and trending topics, plus an audio/radio player, all in one place. The backend is a client-agnostic news API: the Angular dashboard is the first client, a home voice assistant is a planned second one.
+
+## 2. Tech stack
+
+| Layer      | Tech                                                     |
+|------------|----------------------------------------------------------|
+| Backend    | Spring Boot 4.1, Java 17, Maven                          |
+| RSS parse  | Rome 2.1.0                                               |
+| HTML→text  | jsoup 1.23.2                                             |
+| Messaging  | Apache Kafka 4.3.1 (KRaft mode, single node, no ZooKeeper) |
+| Database   | PostgreSQL 16 via Spring Data JPA / Hibernate            |
+| Frontend   | Angular 21 (SCSS, no SSR), Vitest for tests              |
+| Infra      | Docker Compose                                           |
+
+## 3. Data flow
+
+```
+ NPR RSS feed
+      │  (on startup, then every 15 min)
+      ▼
+ RssPollingScheduler ──► RssFeedService.fetchLatestEntries()     ✅ done
+      │
+      ▼
+ RssEntryMapper: SyndEntry → RssEntryDto                          ✅ done
+      │  (description HTML → plain text; incomplete entries skipped)
+      ▼
+ RssEntryProducer → Kafka topic "rss-entries" (key = link)        ✅ done
+      │
+      ▼
+ RssEntryConsumer (@KafkaListener)                                ✅ done
+      │
+      ▼
+ RssEntryRepository → Postgres table rss_entry                    ✅ done
+      │
+      ▼
+ NewsService → NewsController: GET /api/news (JSON, newest first) ✅ done
+      │
+      ▼
+ Angular news list (CORS allows :4200), Load more, error message  ✅ done
+ Header: logo + source tabs (/news/npr, 🚧 /soon)                  ✅ done
+```
+
+## 4. Docs
+
+| File | What's in it |
+|---|---|
+| [docs/cheatsheet.md](docs/cheatsheet.md) | Git, Docker, Postgres, Kafka and Maven commands, with explanations |
+| [docs/decisions.md](docs/decisions.md) | Why things are the way they are (no images, `TEXT NOT NULL`, required fields, jsoup, ...) |
+| [docs/deployment.md](docs/deployment.md) | Hosting options, cost estimates, Hybrid plan, budget |
+| [docs/configuration.md](docs/configuration.md) | `application.yaml` keys explained |
+| [docs/conventions.md](docs/conventions.md) | Test naming convention |
+
+## 5. Repository layout
+
+```
+world-view/
+├── README.md                  # this file
+├── .github/workflows/         # CI: backend.yml (Postgres service, ./mvnw test), frontend.yml (npm ci, npm test)
+├── docker-compose.yml         # postgres + kafka
+├── .env                       # NOT committed — POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
+├── kafka/
+│   ├── server.properties      # KRaft broker+controller, PLAINTEXT on 9092, controller on 9093,
+│   │                          #   internal topic replication factor 1 (single broker)
+│   └── kafka-entrypoint.sh    # formats storage on first boot, then starts the broker
+├── docs/                      # see section 4
+├── backend/world-view/
+│   ├── pom.xml
+│   ├── mvnw, .mvn/wrapper/    # Maven wrapper: downloads a pinned, checksum-verified Maven (no global install needed)
+│   ├── run_backend.sh         # loads ../../.env then `./mvnw spring-boot:run`
+│   ├── run_test.sh            # loads ../../.env then `./mvnw test`; extra args are passed on (e.g. -Dtest=...)
+│   └── src/
+│       ├── main/java/net/thinhpham/world_view/
+│       │   ├── WorldViewApplication.java
+│       │   ├── config/
+│       │   │   ├── NprFeedProperties.java    # binds npr.feed.url
+│       │   │   ├── SchedulingConfig.java     # @EnableScheduling
+│       │   │   └── WebConfig.java            # CORS: /api/**, GET only, origins from world-view.cors.allowed-origins
+│       │   ├── constant/KafkaTopics.java     # topic names shared by producer and consumer
+│       │   ├── controller/NewsController.java  # GET /api/news?page=&limit= (defaults 0/20, max 25, 400 on bad values)
+│       │   ├── mapper/RssEntryMapper.java    # SyndEntry → RssEntryDto (date fallback, HTML → plain text)
+│       │   ├── service/
+│       │   │   ├── RssFeedService.java       # fetch + parse feed with Rome
+│       │   │   ├── RssPollingScheduler.java  # @Scheduled every 15 min: fetch, map, skip incomplete, send
+│       │   │   ├── RssEntryProducer.java     # sends RssEntryDto to rss-entries, key = link
+│       │   │   ├── RssEntryConsumer.java     # listens on rss-entries, skips incomplete/duplicate, saves new entries
+│       │   │   └── NewsService.java          # page of stories newest first → PageResponse<Story>
+│       │   ├── dto/
+│       │   │   ├── RssEntryDto.java          # Kafka message record: link, title, summary, publishedAt, sourceName + isComplete()
+│       │   │   ├── Story.java                # API record for one news item (id, title, summary, link, sourceName, publishedAt)
+│       │   │   └── PageResponse.java         # generic API page: items, page, size, totalElements, totalPages, hasNext
+│       │   ├── entity/RssEntry.java          # JPA entity, table rss_entry
+│       │   └── repository/RssEntryRepository.java  # JpaRepository<RssEntry, Long> + existsByLink + newest-first paged query
+│       ├── main/resources/application.yaml   # see docs/configuration.md
+│       └── test/
+│           ├── java/.../WorldViewApplicationTests.java   # contextLoads, "test" profile (needs Postgres up)
+│           ├── java/.../config/WebConfigTest.java            # @WebMvcTest: allowed origin gets the CORS header, others 403
+│           ├── java/.../controller/NewsControllerTest.java   # @WebMvcTest: JSON shape, defaults, 400s (no database)
+│           ├── java/.../dto/RssEntryDtoTest.java
+│           ├── java/.../mapper/RssEntryMapperTest.java
+│           ├── java/.../repository/RssEntryRepositoryTest.java  # @DataJpaTest on dev Postgres, rolled back (needs Postgres up)
+│           ├── java/.../service/NewsServiceTest.java
+│           ├── java/.../service/RssEntryConsumerTest.java
+│           ├── java/.../service/RssEntryProducerTest.java
+│           ├── java/.../service/RssFeedServiceTest.java
+│           ├── java/.../service/RssPollingSchedulerTest.java
+│           ├── resources/application-test.yaml           # test profile, see docs/configuration.md
+│           └── resources/sample-feed-only-2.xml          # 2-entry NPR fixture
+└── frontend/                  # Angular 21, Vitest (see decisions 10–12)
+    ├── .npmrc                 # ignore-scripts=true (no install-time code from packages)
+    └── src/
+        ├── environments/      # apiBaseUrl: '' (prod, same origin) / http://localhost:8080 (development)
+        └── app/
+            ├── app.ts|html|scss       # shell: header (logo + source tabs) + <router-outlet />
+            ├── app.routes.ts          # /news/npr → NewsList, /soon → ComingSoon; '' and unknown → /news/npr
+            ├── app.config.ts          # provideRouter, provideHttpClient
+            ├── models/                # Story, PageResponse<T> (match the API records)
+            ├── services/news.service.ts       # GET /api/news?page=&limit= → Observable<PageResponse<Story>>
+            └── components/
+                ├── news-list/                 # stories in signals, Load more (appends), "caught up" at the end, error message
+                └── coming-soon/               # the 🚧 tab: what's planned next
+                                               # each component: .ts, .html, .scss (+ .spec.ts where it has behaviour)
+```
+
+## 6. Running locally
+
+Prerequisites: Java 17, Docker Desktop (running), Node for the frontend. Maven is **not** required. The scripts use `./mvnw`, which downloads the Maven version pinned in `.mvn/wrapper/maven-wrapper.properties` and verifies its SHA-256.
+
+1. Create `.env` at the repo root:
+   ```
+   POSTGRES_USER=...
+   POSTGRES_PASSWORD=...
+   POSTGRES_DB=...
+   ```
+2. Start the infrastructure from the repo root:
+   ```bash
+   docker compose up -d
+   ```
+   Postgres runs on `localhost:5432` and Kafka on `localhost:9092`.
+3. Start the backend:
+   ```bash
+   cd backend/world-view
+   ./run_backend.sh
+   ```
+   On startup it polls NPR right away. Look for `Sent N entries to Kafka, skipped M incomplete` and `Processing new entry with link ...` in the log.
+4. Run the backend tests. Postgres must be up for `contextLoads` and `RssEntryRepositoryTest` (Kafka isn't needed).
+   ```bash
+   cd backend/world-view
+   ./run_test.sh
+   ./mvnw test -Dtest=RssEntryMapperTest    # a single test class (no Docker needed for unit tests)
+   ```
+   Every test run also writes a coverage report: `open target/site/jacoco/index.html` (see [cheatsheet](docs/cheatsheet.md#coverage-report-jacoco)).
+   `contextLoads` runs with the `test` profile: no scheduler, no Kafka listener, and Hibernate only **validates** the schema. It needs the `rss_entry` table to exist, so on a fresh Docker volume run the backend once first. See [decision 7](docs/decisions.md#7-context-test-uses-a-test-profile-no-side-effects).
+5. Start the frontend (with the backend running, so the list has data):
+   ```bash
+   cd frontend
+   npm ci                      # exact lockfile versions; install scripts off via .npmrc
+   npm start                   # http://localhost:4200, rebuilds on save
+   npm test -- --watch=false   # Vitest, run once
+   ```
+   The dev build calls `http://localhost:8080`; the backend allows that origin with CORS ([decision 10](docs/decisions.md#10-frontend-reaches-the-api-through-cors-not-a-dev-proxy)). More npm commands in the [cheatsheet](docs/cheatsheet.md#npm-frontend).
+
+**CI:** every PR into `dev` or `main` (and every merge into them) runs both test suites on GitHub Actions, each on a fresh machine: `backend` with its own throwaway Postgres, `frontend` with `npm ci`. Both checks must pass before merging. See [decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down) and the [cheatsheet](docs/cheatsheet.md#github-actions-ci).
+
+To check the data in Postgres and Kafka, see [docs/cheatsheet.md](docs/cheatsheet.md). If port 8080 is already in use, find the process with `lsof -nP -iTCP:8080 -sTCP:LISTEN`.
+
+## 7. Roadmap
+
+Rough order. Each item maps to one branch.
+
+1. ✅ **`feature/kafka-consumer`**: listen on `rss-entries`, save new entries, skip duplicate links.
+2. ✅ **`feature/kafka-producer`**: mapper (date fallback published → updated → fetch time) and producer (key = link).
+3. ✅ **End-to-end check**: rows land in `rss_entry` (needed Kafka replication factor 1, see [decisions](docs/decisions.md#1-single-kafka-broker-internal-topic-replication-factor-1)). Still to observe: `already exists` logs on a repeat poll.
+4. ✅ **`feature/expand-entity`**: `title` + `summary` (`TEXT NOT NULL`, both required), HTML stripped with jsoup, incomplete entries skipped in scheduler and consumer. No images. See [decisions 2–5](docs/decisions.md).
+   - ✅ **`chore/docs-split`**: cheatsheet; decisions, deployment and configuration moved to `docs/`.
+   - ✅ **`chore/test-profile`**: `WorldViewApplicationTests` runs with a `test` profile: no scheduler, no Kafka listener, `ddl-auto: validate`. See [decision 7](docs/decisions.md#7-context-test-uses-a-test-profile-no-side-effects).
+   - ✅ **`chore/jacoco`**: coverage report at `target/site/jacoco/index.html` after every test run. It found `RssFeedService.fetchLatestEntries` untested, which now has a test via a `file:` URL. See [decision 8](docs/decisions.md#8-jacoco-coverage-report-a-tool-not-a-target).
+5. ✅ **`feature/rest-api`**: `GET /api/news?page=…&limit=…`, newest first, client-agnostic JSON. See [decision 9](docs/decisions.md#9-rest-api-get-apinews-own-response-records-limit-max-25).
+6. ✅ **`feature/frontend-news-list`**: Angular news list, text-first (headline linking to the original, summary, source badge, time), newest first, Load more while `hasNext`, error message on failure. Backend allows the dev origin with CORS. See [decisions 10–12](docs/decisions.md#10-frontend-reaches-the-api-through-cors-not-a-dev-proxy).
+   - ✅ **`feature/frontend-design`**: header with a text logo linking home and source tabs (`NPR`, `🚧` → a "coming soon" panel), each tab its own URL, active tab highlighted by `routerLinkActive`; source pill removed from stories, date as `Dec 9, 2026 9:07 PM` in a `<time>`, "You're all caught up on NPR." at the end of the list. Reddit and Spotify dropped. See [decisions 13–14](docs/decisions.md#13-logo-a-text-wordmark-that-links-home-no-image-logo).
+7. **More sources**: more RSS feeds (make `NprFeedProperties` a list, add `?source=` to the API and `news/:source` in the frontend), then weather alerts, trending topics, maybe a radio player. Possibly topic tags from `entry.getCategories()`.
+8. **Later: voice assistant client** that reads news briefings aloud (why summaries are plain text, see [decision 3](docs/decisions.md#3-client-agnostic-api-plain-text-summaries)).
+9. **Before deploying: cost review**. Budget ~$20–30/year. Deciding question: is there a home machine with 4–8 GB RAM? Yes → Kafka at home; no → Hybrid. See [docs/deployment.md](docs/deployment.md). Also update and audit dependencies on both sides first ([decision 12](docs/decisions.md#12-npm-safety-exact-lockfile-no-install-scripts-freeze-until-deploy)).
+   - **First: `chore/ci-pipeline`** (next): GitHub Actions runs backend and frontend tests on every PR. Then the cost review, then deploy.
