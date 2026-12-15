@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
+  frontend-tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
