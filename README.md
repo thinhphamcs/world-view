@@ -54,7 +54,7 @@ An ad-free, paywall-free news dashboard. RSS news, weather alerts, and trending 
 |---|---|
 | [docs/cheatsheet.md](docs/cheatsheet.md) | Git, Docker, Postgres, Kafka and Maven commands, with explanations |
 | [docs/decisions.md](docs/decisions.md) | Why things are the way they are (no images, `TEXT NOT NULL`, required fields, jsoup, ...) |
-| [docs/deployment.md](docs/deployment.md) | Hosting options, cost estimates, Hybrid plan, budget |
+| [docs/deployment.md](docs/deployment.md) | Production plan (AWS EC2 + Cloudflare, S3 + CloudFront, Hybrid), costs, what each deploy chat builds |
 | [docs/configuration.md](docs/configuration.md) | `application.yaml` keys explained |
 | [docs/conventions.md](docs/conventions.md) | Test naming convention |
 
@@ -187,5 +187,9 @@ Rough order. Each item maps to one branch.
    - ✅ **`feature/frontend-design`**: header with a text logo linking home and source tabs (`NPR`, `🚧` → a "coming soon" panel), each tab its own URL, active tab highlighted by `routerLinkActive`; source pill removed from stories, date as `Dec 9, 2026 9:07 PM` in a `<time>`, "You're all caught up on NPR." at the end of the list. Reddit and Spotify dropped. See [decisions 13–14](docs/decisions.md#13-logo-a-text-wordmark-that-links-home-no-image-logo).
 7. **More sources**: more RSS feeds (make `NprFeedProperties` a list, add `?source=` to the API and `news/:source` in the frontend), then weather alerts, trending topics, maybe a radio player. Possibly topic tags from `entry.getCategories()`.
 8. **Later: voice assistant client** that reads news briefings aloud (why summaries are plain text, see [decision 3](docs/decisions.md#3-client-agnostic-api-plain-text-summaries)).
-9. **Before deploying: cost review**. Budget ~$20–30/year. Deciding question: is there a home machine with 4–8 GB RAM? Yes → Kafka at home; no → Hybrid. See [docs/deployment.md](docs/deployment.md). Also update and audit dependencies on both sides first ([decision 12](docs/decisions.md#12-npm-safety-exact-lockfile-no-install-scripts-freeze-until-deploy)).
-   - **First: `chore/ci-pipeline`** (next): GitHub Actions runs backend and frontend tests on every PR. Then the cost review, then deploy.
+9. **Deploy**. Rough order, about one chat each:
+   - ✅ **`chore/ci-pipeline`**: GitHub Actions runs backend and frontend tests on every PR. See [decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down).
+   - ✅ **`chore/cost-review`**: AWS EC2 `t4g.micro` (IPv6 only, behind Cloudflare) running Spring Boot + Postgres in Docker, frontend on S3 + CloudFront, Hybrid (no Kafka in prod), pull-based deploys, ~$54/year plus the domain. See [decision 16](docs/decisions.md#16-production-aws-ec2-ipv6-only-behind-cloudflare-frontend-on-s3--cloudfront-hybrid-54year) and [docs/deployment.md](docs/deployment.md).
+   - **Prep** (next): update and audit dependencies on both sides ([decision 12](docs/decisions.md#12-npm-safety-exact-lockfile-no-install-scripts-freeze-until-deploy)), prod config, Flyway vs `ddl-auto`, `.nvmrc`, the `direct` messaging mode.
+   - **Docker**: backend Dockerfile, prod compose without Kafka.
+   - **Deploy + CD**: AWS and Cloudflare setup, GitHub → Docker Hub (backend) and GitHub → S3 (frontend).
