@@ -173,6 +173,7 @@ Run from `backend/world-view`. Always `./mvnw` (project-pinned, checksum-verifie
 
 - `-Dtest` only filters which tests **run**. Maven still **compiles every** test file, so one broken test file blocks all of them.
 - Use `clean` when a result looks suspiciously good (e.g. "Nothing to compile" right after changing a constructor): VS Code compiles in the background and its class files can make Maven skip compiling.
+- **Updating on purpose:** look each version up on [central.sonatype.com](https://central.sonatype.com) with its date; take the newest released **at least two weeks ago**, within the same line (Spring Boot: stay on the current 4.1.x). Change `pom.xml`, then `./mvnw clean` + `./run_test.sh`, then start the app once (Kafka path). Changing the Spring Boot parent also moves Spring, Hibernate, Kafka client, Postgres driver, JUnit, Mockito ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)).
 - `WorldViewApplicationTests` starts the real app with the `test` profile: needs Postgres up (and `.env`, so use `./run_test.sh`), no Kafka.
 - Reading a test log: the thread name in `[...]` tells you who logged. `[main]` = the test itself (e.g. unit tests calling `checkForNewEntries()` with mocks); `[scheduling-1]` = the real `@Scheduled` scheduler. Background threads can log **after** a test finishes, so their lines show up in the terminal but not in `target/surefire-reports/`.
 
@@ -187,7 +188,7 @@ Run from `frontend/`. Install scripts are off (`frontend/.npmrc`: `ignore-script
 ```bash
 npm ci                         # install exactly what package-lock.json says (use this, not npm install)
 npm ci --ignore-scripts        # same, if .npmrc is missing: no install-time code runs
-npm audit signatures           # packages signed by the registry? (detects tampering)
+npm audit signatures           # packages signed by the registry? (detects tampering); "attestations" = optional extra proof of which CI built it
 npm audit                      # installed versions vs known security advisories
 npm test -- --watch=false      # run Vitest once (without the flag it watches; q or Ctrl+C to stop)
 npm start                      # dev server on http://localhost:4200, rebuilds on every save
@@ -199,7 +200,7 @@ npx prettier --check src       # only report unformatted files, change nothing
 - `npx` runs a tool from this project's `node_modules` (the locked version), not a global install.
 
 - **Don't** run `npm audit fix` or a bare `npm update`: both grab the newest versions, which is when hijacked releases are live.
-- **Updating on purpose** (before deploying): `npm update --before=YYYY-MM-DD` (a date two weeks ago) → `npm audit` → `git diff package.json package-lock.json` → run tests → commit on its own.
+- **Updating on purpose** (before deploying): `npm update --before=YYYY-MM-DD` (a date two weeks ago) → `npm audit` → `git diff package.json package-lock.json` → run tests + `npx ng build` → commit on its own. Fixes offered only via `--force` / a new major (e.g. Angular 22) are out of scope: note them in decisions instead ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)).
 - `npm test -- …`: the `--` passes the flags through npm to `ng test`.
 - If a build fails with an esbuild error: `npm rebuild esbuild` (runs that one package's script only).
 
@@ -209,7 +210,7 @@ Workflows live in `.github/workflows/` ([decision 15](decisions.md#15-ci-with-gi
 
 ```bash
 git ls-remote --tags https://github.com/actions/checkout   # every tag of an action with its commit SHA (read-only)
-node --version                                             # local Node version (CI uses the same major, '26')
+node --version                                             # local Node version (CI reads its major from frontend/.nvmrc)
 ```
 
 - **Pinning an action:** take the highest full `vX.Y.Z` tag (not `v7`: that one moves). If the tag also has a line ending in `^{}`, use that SHA (the commit; the other is the tag object). Write `uses: actions/<name>@<40-char SHA> # vX.Y.Z`, no quotes.
