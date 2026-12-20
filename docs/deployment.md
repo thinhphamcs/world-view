@@ -110,7 +110,7 @@ Unchanged: feed service, mapper, DTO, entity, repository, REST API, frontend.
 
 | Chat | Deployment work |
 |---|---|
-| **Prep** | dependency update + audit (decision 12), prod profile/config (SQL log off, CORS origin `https://world-view.com`, prod `apiBaseUrl` `https://api.world-view.com`), Flyway vs `ddl-auto`, `.nvmrc`, the `direct` refactor above |
+| **Prep** | ✅ dependency update + audit and ✅ `.nvmrc` ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)); the `direct` refactor above; Flyway vs `ddl-auto`; prod profile/config (SQL log off, CORS origin `https://world-view.com`, prod `apiBaseUrl` `https://api.world-view.com`). Branches in that order |
 | **Docker** | backend Dockerfile (ARM-compatible image), prod compose (Spring + Postgres, no Kafka), Docker log size cap, Spring serving HTTPS from a certificate file |
 | **Deploy + CD** | AWS Budget alert first; EC2 in an IPv6-only subnet, security group open to Cloudflare's IP ranges only; Cloudflare DNS (orange `api`, grey apex) + Origin Certificate + Full (strict); a quick check that IPv4 visitors reach the site; GitHub → Docker Hub workflow + the pull timer (pull, restart, prune); S3 + CloudFront (private bucket, ACM certificate, `index.html` error rule) + GitHub → S3 workflow with OIDC; backup bucket + nightly `pg_dump` + IAM role; prod secrets; path filters (decision 15); Savings Plan after a month |
 

@@ -14,10 +14,10 @@ An ad-free, paywall-free news dashboard. RSS news, weather alerts, and trending 
 |------------|----------------------------------------------------------|
 | Backend    | Spring Boot 4.1, Java 17, Maven                          |
 | RSS parse  | Rome 2.1.0                                               |
-| HTML→text  | jsoup 1.23.2                                             |
+| HTML→text  | jsoup 1.24.1                                             |
 | Messaging  | Apache Kafka 4.3.1 (KRaft mode, single node, no ZooKeeper) |
 | Database   | PostgreSQL 16 via Spring Data JPA / Hibernate            |
-| Frontend   | Angular 21 (SCSS, no SSR), Vitest for tests              |
+| Frontend   | Angular 21 (SCSS, no SSR), Vitest for tests, Node 26     |
 | Infra      | Docker Compose                                           |
 
 ## 3. Data flow
@@ -115,6 +115,7 @@ world-view/
 │           └── resources/sample-feed-only-2.xml          # 2-entry NPR fixture
 └── frontend/                  # Angular 21, Vitest (see decisions 10–12)
     ├── .npmrc                 # ignore-scripts=true (no install-time code from packages)
+    ├── .nvmrc                 # Node major version (26), also read by CI
     └── src/
         ├── environments/      # apiBaseUrl: '' (prod, same origin) / http://localhost:8080 (development)
         └── app/
@@ -190,6 +191,10 @@ Rough order. Each item maps to one branch.
 9. **Deploy**. Rough order, about one chat each:
    - ✅ **`chore/ci-pipeline`**: GitHub Actions runs backend and frontend tests on every PR. See [decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down).
    - ✅ **`chore/cost-review`**: AWS EC2 `t4g.micro` (IPv6 only, behind Cloudflare) running Spring Boot + Postgres in Docker, frontend on S3 + CloudFront, Hybrid (no Kafka in prod), pull-based deploys, ~$54/year plus the domain. See [decision 16](docs/decisions.md#16-production-aws-ec2-ipv6-only-behind-cloudflare-frontend-on-s3--cloudfront-hybrid-54year) and [docs/deployment.md](docs/deployment.md).
-   - **Prep** (next): update and audit dependencies on both sides ([decision 12](docs/decisions.md#12-npm-safety-exact-lockfile-no-install-scripts-freeze-until-deploy)), prod config, Flyway vs `ddl-auto`, `.nvmrc`, the `direct` messaging mode.
+   - **Prep** (next), four branches in this order:
+     - ✅ **`chore/dependency-update`**: npm and Maven updated with a two-week cool-down, audited, plus `.nvmrc`. See [decision 17](docs/decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps).
+     - **`feature/direct-messaging`**: the `kafka` / `direct` switch, tests for both paths.
+     - **`chore/flyway`**: schema migrations (if chosen) instead of `ddl-auto`.
+     - **`chore/prod-config`**: prod profile, CORS origin, prod `apiBaseUrl`.
    - **Docker**: backend Dockerfile, prod compose without Kafka.
    - **Deploy + CD**: AWS and Cloudflare setup, GitHub → Docker Hub (backend) and GitHub → S3 (frontend).
