@@ -1,0 +1,8 @@
+package com.worldviewfeed.constant;
+
+public final class KafkaTopics {
+
+    public static final String RSS_ENTRIES = "rss-entries";
+    
+    private KafkaTopics() {}
+}
