@@ -31,7 +31,7 @@ jobs:
           java-version: '17'
           cache: maven
       - name: Run backend tests
-        working-directory: backend/world-view
+        working-directory: backend
         run: ./mvnw -B test
         env:
           POSTGRES_USER: fake
