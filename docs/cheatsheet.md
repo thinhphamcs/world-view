@@ -54,6 +54,20 @@ git switch -c chore/next-thing      # start the next one from the fresh dev
 - `git branch -d` (lowercase) is safe: it **refuses** if the branch has unmerged commits. `-D` (uppercase) forces the delete. Avoid it unless you're sure.
 - Also click **"Delete branch"** on the merged PR on GitHub; the next `git fetch --prune` then removes its `origin/` copy too.
 
+### Moving and renaming files
+
+```bash
+git mv old/path new/path                       # move/rename and tell git it's the same file
+git log --follow -- new/path                   # history including before the move
+grep -rl "old\.name" src                       # list files containing a text (look first)
+grep -rl "old\.name" src | xargs sed -i '' 's/old\.name/new.name/g'   # replace it in all of them
+```
+
+- `git mv` keeps each file's history attached; dragging files in Finder makes git see "deleted + new file" until it guesses otherwise.
+- `git mv` won't create missing parent folders: `mkdir -p` them first. `rmdir` removes only **empty** folders (safe for cleanup).
+- `sed -i ''`: edit in place, no backup. The `''` is required on macOS. In the pattern, `\.` is a literal dot (`.` alone means "any character").
+- After moving Java folders, if VS Code shows red errors while `./mvnw test` is green: Command Palette → "Java: Clean Java Language Server Workspace".
+
 ### Small commits, named files
 
 Never `git add .` or `git add -A`: they sweep in files you didn't mean to commit. Stage by name, check, then commit. One concern per commit.
@@ -160,7 +174,7 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-s
 
 ## Maven (backend)
 
-Run from `backend/world-view`. Always `./mvnw` (project-pinned, checksum-verified), never a global `mvn`.
+Run from `backend`. Always `./mvnw` (project-pinned, checksum-verified), never a global `mvn`.
 
 ```bash
 ./mvnw test                               # all tests

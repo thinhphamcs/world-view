@@ -71,13 +71,13 @@ world-view/
 │   │                          #   internal topic replication factor 1 (single broker)
 │   └── kafka-entrypoint.sh    # formats storage on first boot, then starts the broker
 ├── docs/                      # see section 4
-├── backend/world-view/
+├── backend/
 │   ├── pom.xml
 │   ├── mvnw, .mvn/wrapper/    # Maven wrapper: downloads a pinned, checksum-verified Maven (no global install needed)
-│   ├── run_backend.sh         # loads ../../.env then `./mvnw spring-boot:run`
-│   ├── run_test.sh            # loads ../../.env then `./mvnw test`; extra args are passed on (e.g. -Dtest=...)
+│   ├── run_backend.sh         # loads ../.env then `./mvnw spring-boot:run`
+│   ├── run_test.sh            # loads ../.env then `./mvnw test`; extra args are passed on (e.g. -Dtest=...)
 │   └── src/
-│       ├── main/java/net/thinhpham/world_view/
+│       ├── main/java/com/worldviewfeed/
 │       │   ├── WorldViewApplication.java
 │       │   ├── config/
 │       │   │   ├── NprFeedProperties.java    # binds npr.feed.url
@@ -147,13 +147,13 @@ Prerequisites: Java 17, Docker Desktop (running), Node for the frontend. Maven i
    Postgres runs on `localhost:5432` and Kafka on `localhost:9092`.
 3. Start the backend:
    ```bash
-   cd backend/world-view
+   cd backend
    ./run_backend.sh
    ```
    On startup it polls NPR right away. Look for `Sent N entries to Kafka, skipped M incomplete` and `Processing new entry with link ...` in the log.
 4. Run the backend tests. Postgres must be up for `contextLoads` and `RssEntryRepositoryTest` (Kafka isn't needed).
    ```bash
-   cd backend/world-view
+   cd backend
    ./run_test.sh
    ./mvnw test -Dtest=RssEntryMapperTest    # a single test class (no Docker needed for unit tests)
    ```
@@ -178,7 +178,7 @@ Rough order. Each item maps to one branch.
 
 1. ✅ **`feature/kafka-consumer`**: listen on `rss-entries`, save new entries, skip duplicate links.
 2. ✅ **`feature/kafka-producer`**: mapper (date fallback published → updated → fetch time) and producer (key = link).
-3. ✅ **End-to-end check**: rows land in `rss_entry` (needed Kafka replication factor 1, see [decisions](docs/decisions.md#1-single-kafka-broker-internal-topic-replication-factor-1)). Still to observe: `already exists` logs on a repeat poll.
+3. ✅ **End-to-end check**: rows land in `rss_entry` (needed Kafka replication factor 1, see [decisions](docs/decisions.md#1-single-kafka-broker-internal-topic-replication-factor-1)). A repeat poll logs `Entry with link ... already exists.` for every known story (seen 2026-12-20).
 4. ✅ **`feature/expand-entity`**: `title` + `summary` (`TEXT NOT NULL`, both required), HTML stripped with jsoup, incomplete entries skipped in scheduler and consumer. No images. See [decisions 2–5](docs/decisions.md).
    - ✅ **`chore/docs-split`**: cheatsheet; decisions, deployment and configuration moved to `docs/`.
    - ✅ **`chore/test-profile`**: `WorldViewApplicationTests` runs with a `test` profile: no scheduler, no Kafka listener, `ddl-auto: validate`. See [decision 7](docs/decisions.md#7-context-test-uses-a-test-profile-no-side-effects).
@@ -191,8 +191,9 @@ Rough order. Each item maps to one branch.
 9. **Deploy**. Rough order, about one chat each:
    - ✅ **`chore/ci-pipeline`**: GitHub Actions runs backend and frontend tests on every PR. See [decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down).
    - ✅ **`chore/cost-review`**: AWS EC2 `t4g.micro` (IPv6 only, behind Cloudflare) running Spring Boot + Postgres in Docker, frontend on S3 + CloudFront, Hybrid (no Kafka in prod), pull-based deploys, ~$54/year plus the domain. See [decision 16](docs/decisions.md#16-production-aws-ec2-ipv6-only-behind-cloudflare-frontend-on-s3--cloudfront-hybrid-54year) and [docs/deployment.md](docs/deployment.md).
-   - **Prep** (next), four branches in this order:
+   - **Prep** (next), five branches in this order:
      - ✅ **`chore/dependency-update`**: npm and Maven updated with a two-week cool-down, audited, plus `.nvmrc`. See [decision 17](docs/decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps).
+     - ✅ **`chore/project-cleanup`**: backend moved from `backend/world-view/` to `backend/`, Java package `net.thinhpham.world_view` → `com.worldviewfeed`, docs use the real domain `worldviewfeed.com`. See [decision 18](docs/decisions.md#18-project-cleanup-backend-in-backend-package-comworldviewfeed-domain-worldviewfeedcom).
      - **`feature/direct-messaging`**: the `kafka` / `direct` switch, tests for both paths.
      - **`chore/flyway`**: schema migrations (if chosen) instead of `ddl-auto`.
      - **`chore/prod-config`**: prod profile, CORS origin, prod `apiBaseUrl`.

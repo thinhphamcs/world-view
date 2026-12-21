@@ -1,6 +1,6 @@
 # Configuration (`application.yaml`)
 
-File: `backend/world-view/src/main/resources/application.yaml`. Database credentials come from `.env` at the repo root (not committed), loaded by `run_backend.sh` / `run_test.sh`.
+File: `backend/src/main/resources/application.yaml`. Database credentials come from `.env` at the repo root (not committed), loaded by `run_backend.sh` / `run_test.sh`.
 
 | Key | Value | Notes |
 |-----|-------|-------|
@@ -10,8 +10,8 @@ File: `backend/world-view/src/main/resources/application.yaml`. Database credent
 | `spring.kafka.consumer.group-id` | `world-view-consumer-group` | committed offsets are stored per group |
 | `spring.kafka.consumer.auto-offset-reset` | `earliest` | a **new** consumer group starts from the oldest message; an existing group continues after its committed offset |
 | `spring.kafka.consumer.value-deserializer` | `JacksonJsonDeserializer` | turns JSON messages into `RssEntryDto` |
-| `spring.json.value.default.type` | `net.thinhpham.world_view.dto.RssEntryDto` | fallback type for messages without a type header |
-| `spring.json.trusted.packages` | `net.thinhpham.world_view.dto` | only classes in this package may be deserialized |
+| `spring.json.value.default.type` | `com.worldviewfeed.dto.RssEntryDto` | fallback type for messages without a type header |
+| `spring.json.trusted.packages` | `com.worldviewfeed.dto` | only classes in this package may be deserialized |
 | `spring.kafka.producer.value-serializer` | `JacksonJsonSerializer` | turns `RssEntryDto` into JSON before sending |
 | `logging.level.org.hibernate.SQL` | `debug` | logs every SQL statement Hibernate runs (with `?` for values, so no data in logs). Uses the normal logger, unlike `spring.jpa.show-sql`. Turn off in prod; switch on there with the env var `LOGGING_LEVEL_ORG_HIBERNATE_SQL=DEBUG` (see [deployment.md](deployment.md#later)) |
 | `npr.feed.url` | `https://feeds.npr.org/1014/rss.xml` | NPR Politics feed |
@@ -23,7 +23,7 @@ Kafka broker settings live in `kafka/server.properties` (KRaft, PLAINTEXT on 909
 
 ## Test profile (`application-test.yaml`)
 
-File: `backend/world-view/src/test/resources/application-test.yaml`, turned on by `@ActiveProfiles("test")` on `WorldViewApplicationTests`. Spring layers it **on top of** `application.yaml`, so it only lists the keys that differ. (Don't name it `application.yaml`: in test resources that would replace the main file instead of overriding it.)
+File: `backend/src/test/resources/application-test.yaml`, turned on by `@ActiveProfiles("test")` on `WorldViewApplicationTests`. Spring layers it **on top of** `application.yaml`, so it only lists the keys that differ. (Don't name it `application.yaml`: in test resources that would replace the main file instead of overriding it.)
 
 | Key | Test value | Why |
 |-----|-----------|-----|

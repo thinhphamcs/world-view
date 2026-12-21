@@ -7,7 +7,7 @@ Nothing is deployed yet. The **cost review** (roadmap 9) is done: this page is t
 ```
             visitors (IPv4 or IPv6)
                │                       │
-   world-view.com                api.world-view.com
+   worldviewfeed.com             api.worldviewfeed.com
    (Cloudflare DNS, grey cloud)  (Cloudflare proxy, orange cloud, Full strict)
                │                       │  IPv6 only
                ▼                       ▼
@@ -30,8 +30,8 @@ Nothing is deployed yet. The **cost review** (roadmap 9) is done: this page is t
 | Runs | Docker: Spring Boot + Postgres containers, no Kafka |
 | Disk | EBS 8 GB gp3, Docker log cap, `docker image prune` on deploy |
 | Address | IPv6 only (free), no public IPv4 |
-| API in front | Cloudflare proxy at `api.world-view.com`, SSL mode **Full (strict)** |
-| Frontend | S3 (private) + CloudFront at `world-view.com` |
+| API in front | Cloudflare proxy at `api.worldviewfeed.com`, SSL mode **Full (strict)** |
+| Frontend | S3 (private) + CloudFront at `worldviewfeed.com` |
 | Backend deploys | pull-based: GitHub → Docker Hub, server pulls on a timer |
 | Frontend deploys | GitHub → S3 + CloudFront cache clear, OIDC |
 | Backups | nightly `pg_dump` → private S3 bucket, 30-day lifecycle |
@@ -50,7 +50,7 @@ Nothing is deployed yet. The **cost review** (roadmap 9) is done: this page is t
 | S3 (backups + frontend files) | cents |
 | CloudFront, ACM certificate, Cloudflare proxy, Docker Hub, AWS Budgets | $0 |
 | **AWS total** | **~$54** |
-| Domain `world-view.com` (Cloudflare) | already paid, renews yearly |
+| Domain `worldviewfeed.com` (Cloudflare) | already paid, renews yearly |
 
 - **Year one is ~$57:** the first month runs on-demand (~$7) until everything works; **then** buy the Savings Plan (Billing → Savings Plans → EC2 Instance Savings Plan, family `t4g`, region, 1 year, no upfront). The year is paid even if the server stops.
 - **Budget:** ~$54/year for AWS plus the domain, raised from ~$20–30 because AWS was chosen on purpose (decision 16).
@@ -110,7 +110,7 @@ Unchanged: feed service, mapper, DTO, entity, repository, REST API, frontend.
 
 | Chat | Deployment work |
 |---|---|
-| **Prep** | ✅ dependency update + audit and ✅ `.nvmrc` ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)); the `direct` refactor above; Flyway vs `ddl-auto`; prod profile/config (SQL log off, CORS origin `https://world-view.com`, prod `apiBaseUrl` `https://api.world-view.com`). Branches in that order |
+| **Prep** | ✅ dependency update + audit and ✅ `.nvmrc` ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)); the `direct` refactor above; Flyway vs `ddl-auto`; prod profile/config (SQL log off, CORS origin `https://worldviewfeed.com`, prod `apiBaseUrl` `https://api.worldviewfeed.com`). Branches in that order |
 | **Docker** | backend Dockerfile (ARM-compatible image), prod compose (Spring + Postgres, no Kafka), Docker log size cap, Spring serving HTTPS from a certificate file |
 | **Deploy + CD** | AWS Budget alert first; EC2 in an IPv6-only subnet, security group open to Cloudflare's IP ranges only; Cloudflare DNS (orange `api`, grey apex) + Origin Certificate + Full (strict); a quick check that IPv4 visitors reach the site; GitHub → Docker Hub workflow + the pull timer (pull, restart, prune); S3 + CloudFront (private bucket, ACM certificate, `index.html` error rule) + GitHub → S3 workflow with OIDC; backup bucket + nightly `pg_dump` + IAM role; prod secrets; path filters (decision 15); Savings Plan after a month |
 
