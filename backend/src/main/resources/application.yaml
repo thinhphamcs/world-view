@@ -34,3 +34,5 @@ world-view:
     allowed-origins: http://localhost:4200
   scheduling:
     enabled: true
+  messaging:
+    mode: kafka

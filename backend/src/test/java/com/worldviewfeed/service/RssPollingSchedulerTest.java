@@ -29,7 +29,7 @@ public class RssPollingSchedulerTest {
     @Mock 
     private RssEntryMapper rssEntryMapper;
     @Mock
-    private RssEntryProducer rssEntryProducer;
+    private RssEntryPublisher rssEntryPublisher;
     @InjectMocks
     private RssPollingScheduler rssPollingScheduler;
 
@@ -44,7 +44,7 @@ public class RssPollingSchedulerTest {
         // Act
         rssPollingScheduler.checkForNewEntries();
         // Assert
-        verify(rssEntryProducer).send(dto);
+        verify(rssEntryPublisher).publish(dto);
     }
     
     @Test
@@ -66,11 +66,11 @@ public class RssPollingSchedulerTest {
         Mockito.when(rssFeedService.fetchLatestEntries()).thenReturn(entries);
         Mockito.when(rssEntryMapper.toDto(entryFail)).thenReturn(dtoFail);
         Mockito.when(rssEntryMapper.toDto(entrySuccess)).thenReturn(dtoSuccess);
-        doThrow(new RuntimeException()).when(rssEntryProducer).send(dtoFail);
+        doThrow(new RuntimeException()).when(rssEntryPublisher).publish(dtoFail);
         // Act
         rssPollingScheduler.checkForNewEntries();
         // Assert
-        verify(rssEntryProducer).send(dtoSuccess);
+        verify(rssEntryPublisher).publish(dtoSuccess);
     }
 
     @Test
@@ -84,7 +84,7 @@ public class RssPollingSchedulerTest {
         // Act
         rssPollingScheduler.checkForNewEntries();
         // Assert
-        verify(rssEntryProducer, never()).send(any());
+        verify(rssEntryPublisher, never()).publish(any());
     }
 
     @Test
@@ -98,7 +98,7 @@ public class RssPollingSchedulerTest {
         // Act
         rssPollingScheduler.checkForNewEntries();
         // Assert
-        verify(rssEntryProducer, never()).send(any());
+        verify(rssEntryPublisher, never()).publish(any());
     }
 
     @Test
@@ -115,7 +115,7 @@ public class RssPollingSchedulerTest {
         // Act
         rssPollingScheduler.checkForNewEntries();
         // Assert
-        verify(rssEntryProducer).send(dtoSuccess);
-        verify(rssEntryProducer,never()).send(dtoIncomplete);
+        verify(rssEntryPublisher).publish(dtoSuccess);
+        verify(rssEntryPublisher,never()).publish(dtoIncomplete);
     }
 }

@@ -17,12 +17,12 @@ public class RssPollingScheduler {
     private static final Logger logger = LoggerFactory.getLogger(RssPollingScheduler.class);
     private final RssFeedService rssFeedService;
     private final RssEntryMapper rssEntryMapper;
-    private final RssEntryProducer rssEntryProducer;
+    private final RssEntryPublisher rssEntryPublisher;
 
-    public RssPollingScheduler(RssFeedService rssFeedService, RssEntryMapper rssEntryMapper, RssEntryProducer rssEntryProducer) {
+    public RssPollingScheduler(RssFeedService rssFeedService, RssEntryMapper rssEntryMapper, RssEntryPublisher rssEntryPublisher) {
         this.rssFeedService = rssFeedService;
         this.rssEntryMapper = rssEntryMapper;
-        this.rssEntryProducer = rssEntryProducer;
+        this.rssEntryPublisher = rssEntryPublisher;
     }   
 
     @Scheduled(fixedDelay = 900000)
@@ -40,14 +40,14 @@ public class RssPollingScheduler {
                         skippedCount++;
                     }
                     else {
-                        rssEntryProducer.send(dto);
+                        rssEntryPublisher.publish(dto);
                         sentCount++;
                     }
                 } catch(Exception e) {
-                    logger.error("Failed to send entry {}", entry.getLink(), e);
+                    logger.error("Failed to publish entry {}", entry.getLink(), e);
                 }
             }
-            logger.info("Sent {} entries to Kafka, skipped {} incomplete", sentCount, skippedCount);
+            logger.info("Published {} entries, skipped {} incomplete", sentCount, skippedCount);
         } catch (Exception e) {
             logger.error("Error occurred while fetching latest RSS entries.", e);
         }
