@@ -99,6 +99,8 @@ Commit prefixes used in this repo: `Feature:`, `Fix:`, `Chore:`.
 
 ```bash
 docker compose up -d                # start Postgres + Kafka in the background
+docker compose up -d postgres       # start only Postgres (enough for direct mode and the tests)
+docker compose stop kafka           # stop only Kafka, keep Postgres running
 docker compose ps                   # what's running
 docker compose logs -f kafka        # follow a container's logs (Ctrl+C to stop)
 docker compose stop                 # stop containers, keep data
@@ -188,7 +190,9 @@ Run from `backend`. Always `./mvnw` (project-pinned, checksum-verified), never a
 - `-Dtest` only filters which tests **run**. Maven still **compiles every** test file, so one broken test file blocks all of them.
 - Use `clean` when a result looks suspiciously good (e.g. "Nothing to compile" right after changing a constructor): VS Code compiles in the background and its class files can make Maven skip compiling.
 - **Updating on purpose:** look each version up on [central.sonatype.com](https://central.sonatype.com) with its date; take the newest released **at least two weeks ago**, within the same line (Spring Boot: stay on the current 4.1.x). Change `pom.xml`, then `./mvnw clean` + `./run_test.sh`, then start the app once (Kafka path). Changing the Spring Boot parent also moves Spring, Hibernate, Kafka client, Postgres driver, JUnit, Mockito ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)).
-- `WorldViewApplicationTests` starts the real app with the `test` profile: needs Postgres up (and `.env`, so use `./run_test.sh`), no Kafka.
+- `WorldViewApplicationTests` starts the real app with the `test` profile: needs Postgres up (and `.env`, so use `./run_test.sh`), no Kafka. Same for `WorldViewApplicationDirectModeTests`.
+- **Run the backend in direct mode** (no Kafka needed, as in production) without editing `application.yaml`: `WORLDVIEW_MESSAGING_MODE=direct ./run_backend.sh`. A variable in front of a command applies to that one run only. Name rule: `.` → `_`, drop `-`, uppercase ([configuration.md](configuration.md)). To keep the log for Claude to read: add `2>&1 | tee target/run.log`.
+- **VS Code rename:** right-click a name → **Rename Symbol** (or fn+F2) renames it *and every caller*. Typing over the name only changes that one spot. Test method names aren't callers, so rename those by hand.
 - Reading a test log: the thread name in `[...]` tells you who logged. `[main]` = the test itself (e.g. unit tests calling `checkForNewEntries()` with mocks); `[scheduling-1]` = the real `@Scheduled` scheduler. Background threads can log **after** a test finishes, so their lines show up in the terminal but not in `target/surefire-reports/`.
 
 ```bash

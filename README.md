@@ -2,7 +2,7 @@
 
 [![backend](https://github.com/thinhphamcs/world-view/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/thinhphamcs/world-view/actions/workflows/backend.yml) [![frontend](https://github.com/thinhphamcs/world-view/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/thinhphamcs/world-view/actions/workflows/frontend.yml)
 
-41 backend tests (~98% line coverage, JaCoCo) · 13 frontend tests · run on every PR to `dev` and `main` ([decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down))
+48 backend tests (~98% line coverage, JaCoCo) · 13 frontend tests · run on every PR to `dev` and `main` ([decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down))
 
 ## 1. What this project is
 
@@ -15,7 +15,7 @@ An ad-free, paywall-free news dashboard. RSS news, weather alerts, and trending 
 | Backend    | Spring Boot 4.1, Java 17, Maven                          |
 | RSS parse  | Rome 2.1.0                                               |
 | HTML→text  | jsoup 1.24.1                                             |
-| Messaging  | Apache Kafka 4.3.1 (KRaft mode, single node, no ZooKeeper) |
+| Messaging  | Apache Kafka 4.3.1 (KRaft mode, single node, no ZooKeeper), local only; `direct` mode without Kafka |
 | Database   | PostgreSQL 16 via Spring Data JPA / Hibernate            |
 | Frontend   | Angular 21 (SCSS, no SSR), Vitest for tests, Node 26     |
 | Infra      | Docker Compose                                           |
@@ -32,10 +32,13 @@ An ad-free, paywall-free news dashboard. RSS news, weather alerts, and trending 
  RssEntryMapper: SyndEntry → RssEntryDto                          ✅ done
       │  (description HTML → plain text; incomplete entries skipped)
       ▼
- RssEntryProducer → Kafka topic "rss-entries" (key = link)        ✅ done
+ RssEntryPublisher: world-view.messaging.mode decides the path   ✅ done
       │
-      ▼
- RssEntryConsumer (@KafkaListener)                                ✅ done
+      ├─ kafka:  RssEntryProducer → topic "rss-entries" (key = link)
+      │          → RssEntryConsumer (@KafkaListener) ─┐
+      └─ direct: DirectRssEntryPublisher ─────────────┤  (production)
+                                                      ▼
+ RssEntryService.saveIfNew: skip incomplete/duplicate, else save  ✅ done
       │
       ▼
  RssEntryRepository → Postgres table rss_entry                    ✅ done
@@ -88,9 +91,12 @@ world-view/
 │       │   ├── mapper/RssEntryMapper.java    # SyndEntry → RssEntryDto (date fallback, HTML → plain text)
 │       │   ├── service/
 │       │   │   ├── RssFeedService.java       # fetch + parse feed with Rome
-│       │   │   ├── RssPollingScheduler.java  # @Scheduled every 15 min: fetch, map, skip incomplete, send
-│       │   │   ├── RssEntryProducer.java     # sends RssEntryDto to rss-entries, key = link
-│       │   │   ├── RssEntryConsumer.java     # listens on rss-entries, skips incomplete/duplicate, saves new entries
+│       │   │   ├── RssPollingScheduler.java  # @Scheduled every 15 min: fetch, map, skip incomplete, publish
+│       │   │   ├── RssEntryPublisher.java    # interface publish(dto): what the scheduler depends on
+│       │   │   ├── RssEntryProducer.java     # kafka mode: sends RssEntryDto to rss-entries, key = link
+│       │   │   ├── RssEntryConsumer.java     # kafka mode: listens on rss-entries, passes each entry to RssEntryService
+│       │   │   ├── DirectRssEntryPublisher.java  # direct mode (default): passes each entry straight to RssEntryService
+│       │   │   ├── RssEntryService.java      # saveIfNew: skips incomplete/duplicate, saves new entries
 │       │   │   └── NewsService.java          # page of stories newest first → PageResponse<Story>
 │       │   ├── dto/
 │       │   │   ├── RssEntryDto.java          # Kafka message record: link, title, summary, publishedAt, sourceName + isComplete()
@@ -100,15 +106,18 @@ world-view/
 │       │   └── repository/RssEntryRepository.java  # JpaRepository<RssEntry, Long> + existsByLink + newest-first paged query
 │       ├── main/resources/application.yaml   # see docs/configuration.md
 │       └── test/
-│           ├── java/.../WorldViewApplicationTests.java   # contextLoads, "test" profile (needs Postgres up)
+│           ├── java/.../WorldViewApplicationTests.java   # contextLoads + kafka-mode beans, "test" profile (needs Postgres up)
+│           ├── java/.../WorldViewApplicationDirectModeTests.java  # direct-mode beans: no producer/consumer (needs Postgres up)
 │           ├── java/.../config/WebConfigTest.java            # @WebMvcTest: allowed origin gets the CORS header, others 403
 │           ├── java/.../controller/NewsControllerTest.java   # @WebMvcTest: JSON shape, defaults, 400s (no database)
 │           ├── java/.../dto/RssEntryDtoTest.java
 │           ├── java/.../mapper/RssEntryMapperTest.java
 │           ├── java/.../repository/RssEntryRepositoryTest.java  # @DataJpaTest on dev Postgres, rolled back (needs Postgres up)
 │           ├── java/.../service/NewsServiceTest.java
+│           ├── java/.../service/DirectRssEntryPublisherTest.java
 │           ├── java/.../service/RssEntryConsumerTest.java
 │           ├── java/.../service/RssEntryProducerTest.java
+│           ├── java/.../service/RssEntryServiceTest.java
 │           ├── java/.../service/RssFeedServiceTest.java
 │           ├── java/.../service/RssPollingSchedulerTest.java
 │           ├── resources/application-test.yaml           # test profile, see docs/configuration.md
@@ -150,7 +159,12 @@ Prerequisites: Java 17, Docker Desktop (running), Node for the frontend. Maven i
    cd backend
    ./run_backend.sh
    ```
-   On startup it polls NPR right away. Look for `Sent N entries to Kafka, skipped M incomplete` and `Processing new entry with link ...` in the log.
+   On startup it polls NPR right away. Look for `Published N entries, skipped M incomplete` and `Processing new entry with link ...` (or `already exists`) in the log.
+   `application.yaml` runs the **kafka** path. To run the **direct** path (as in production, no Kafka needed) without editing it:
+   ```bash
+   WORLDVIEW_MESSAGING_MODE=direct ./run_backend.sh
+   ```
+   See [decision 19](docs/decisions.md#19-kafkadirect-switch-world-viewmessagingmode-default-direct).
 4. Run the backend tests. Postgres must be up for `contextLoads` and `RssEntryRepositoryTest` (Kafka isn't needed).
    ```bash
    cd backend
@@ -194,8 +208,8 @@ Rough order. Each item maps to one branch.
    - **Prep** (next), five branches in this order:
      - ✅ **`chore/dependency-update`**: npm and Maven updated with a two-week cool-down, audited, plus `.nvmrc`. See [decision 17](docs/decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps).
      - ✅ **`chore/project-cleanup`**: backend moved from `backend/world-view/` to `backend/`, Java package `net.thinhpham.world_view` → `com.worldviewfeed`, docs use the real domain `worldviewfeed.com`. See [decision 18](docs/decisions.md#18-project-cleanup-backend-in-backend-package-comworldviewfeed-domain-worldviewfeedcom).
-     - **`feature/direct-messaging`**: the `kafka` / `direct` switch, tests for both paths.
+     - ✅ **`feature/direct-messaging`**: the `kafka` / `direct` switch (`world-view.messaging.mode`, default `direct`), save logic in `RssEntryService`, tests for both paths. See [decision 19](docs/decisions.md#19-kafkadirect-switch-world-viewmessagingmode-default-direct).
      - **`chore/flyway`**: schema migrations (if chosen) instead of `ddl-auto`.
-     - **`chore/prod-config`**: prod profile, CORS origin, prod `apiBaseUrl`.
+     - **`chore/prod-config`**: prod profile (`mode: direct`, Kafka auto-config off), CORS origin, prod `apiBaseUrl`.
    - **Docker**: backend Dockerfile, prod compose without Kafka.
    - **Deploy + CD**: AWS and Cloudflare setup, GitHub → Docker Hub (backend) and GitHub → S3 (frontend).
