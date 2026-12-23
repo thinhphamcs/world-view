@@ -16,14 +16,17 @@ File: `backend/src/main/resources/application.yaml`. Database credentials come f
 | `logging.level.org.hibernate.SQL` | `debug` | logs every SQL statement Hibernate runs (with `?` for values, so no data in logs). Uses the normal logger, unlike `spring.jpa.show-sql`. Turn off in prod; switch on there with the env var `LOGGING_LEVEL_ORG_HIBERNATE_SQL=DEBUG` (see [deployment.md](deployment.md#later)) |
 | `npr.feed.url` | `https://feeds.npr.org/1014/rss.xml` | NPR Politics feed |
 | `world-view.scheduling.enabled` | `true` | read by `SchedulingConfig` (`@ConditionalOnProperty`, `matchIfMissing = true`, so leaving it out also means `true`). `false` turns off all `@Scheduled` jobs |
+| `world-view.messaging.mode` | `kafka` | `kafka` or `direct`, read by `@ConditionalOnProperty` on `RssEntryProducer`, `RssEntryConsumer` (both `kafka`) and `DirectRssEntryPublisher` (`direct`, `matchIfMissing = true`, so leaving it out means `direct`). Any other value: no publisher bean, the app won't start. Production sets `direct` in the prod profile. One run in direct mode without editing this file: `WORLDVIEW_MESSAGING_MODE=direct ./run_backend.sh`. See [decision 19](decisions.md#19-kafkadirect-switch-world-viewmessagingmode-default-direct) |
 | `world-view.cors.allowed-origins` | `http://localhost:4200` | read by `WebConfig`. Browser origins allowed to call `/api/**` (`GET` only). Comma-separated for several. In production: the page's own domain, or unused if page and API share one origin. See [decision 10](decisions.md#10-frontend-reaches-the-api-through-cors-not-a-dev-proxy) |
+
+**Environment variables win over this file.** Spring turns a key into a variable name by replacing `.` with `_`, dropping `-` and uppercasing: `world-view.messaging.mode` → `WORLDVIEW_MESSAGING_MODE`, `logging.level.org.hibernate.SQL` → `LOGGING_LEVEL_ORG_HIBERNATE_SQL`.
 
 Kafka broker settings live in `kafka/server.properties` (KRaft, PLAINTEXT on 9092, controller on 9093, internal-topic replication factor 1). See [decisions.md](decisions.md#1-single-kafka-broker-internal-topic-replication-factor-1).
 
 
 ## Test profile (`application-test.yaml`)
 
-File: `backend/src/test/resources/application-test.yaml`, turned on by `@ActiveProfiles("test")` on `WorldViewApplicationTests`. Spring layers it **on top of** `application.yaml`, so it only lists the keys that differ. (Don't name it `application.yaml`: in test resources that would replace the main file instead of overriding it.)
+File: `backend/src/test/resources/application-test.yaml`, turned on by `@ActiveProfiles("test")` on `WorldViewApplicationTests` and `WorldViewApplicationDirectModeTests`. Spring layers it **on top of** `application.yaml`, so it only lists the keys that differ. (Don't name it `application.yaml`: in test resources that would replace the main file instead of overriding it.)
 
 | Key | Test value | Why |
 |-----|-----------|-----|
@@ -32,3 +35,5 @@ File: `backend/src/test/resources/application-test.yaml`, turned on by `@ActiveP
 | `world-view.scheduling.enabled` | `false` | no NPR poll, so nothing is sent to Kafka |
 
 See [decisions.md](decisions.md#7-context-test-uses-a-test-profile-no-side-effects).
+
+The test profile doesn't set `world-view.messaging.mode`, so `WorldViewApplicationTests` inherits `kafka`. `WorldViewApplicationDirectModeTests` uses the same profile plus `@SpringBootTest(properties = "world-view.messaging.mode=direct")`, which overrides the setting for that one class (Spring starts a separate context for it). See [decision 19](decisions.md#19-kafkadirect-switch-world-viewmessagingmode-default-direct).

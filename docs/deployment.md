@@ -95,22 +95,35 @@ Rules:
 
 ## Refactor plan for `direct` mode (prep chat)
 
-Only `RssEntryProducer` and `RssEntryConsumer` know about Kafka; the scheduler hands entries off in one line. Estimated at about half a day including tests:
+✅ Built in `feature/direct-messaging`, see [decision 19](decisions.md#19-kafkadirect-switch-world-viewmessagingmode-default-direct). The setting is `world-view.messaging.mode: kafka | direct` (missing → `direct`; `application.yaml` sets `kafka` for local runs).
 
-1. New interface, e.g. `RssEntryPublisher` with `publish(RssEntryDto)`. `RssEntryProducer` implements it.
-2. `RssPollingScheduler` depends on the interface instead of `RssEntryProducer`.
-3. Move "skip if incomplete/duplicate, else save" from `RssEntryConsumer` into a service, e.g. `RssEntryService.saveIfNew(dto)`. The consumer calls it.
-4. New `DirectRssEntryPublisher` implementing the interface by calling `saveIfNew` directly.
-5. The flag: a property like `world-view.messaging: kafka | direct` plus `@ConditionalOnProperty` on the producer, consumer and direct publisher. In `direct` mode, also exclude Kafka auto-configuration so Spring doesn't try to reach a broker.
-6. A production Docker Compose file (or compose profile) without the Kafka service (Docker chat).
+```
+kafka:  scheduler → RssEntryProducer → Kafka → RssEntryConsumer → RssEntryService.saveIfNew → Postgres
+direct: scheduler → DirectRssEntryPublisher ────────────────────→ RssEntryService.saveIfNew → Postgres
+```
 
-Unchanged: feed service, mapper, DTO, entity, repository, REST API, frontend.
+The scheduler depends on the `RssEntryPublisher` interface; `@ConditionalOnProperty` decides which implementation exists. Unchanged: feed service, mapper, DTO, entity, repository, REST API, frontend.
+
+**Still to do, in `chore/prod-config`** (the prod profile, e.g. `application-prod.yaml`):
+
+- `world-view.messaging.mode: direct`, written out (`application.yaml` says `kafka`, so the missing-setting default never applies when that file is loaded).
+- Switch Kafka auto-configuration off, so not even Kafka's idle helper beans are created in production:
+  ```yaml
+  spring:
+    autoconfigure:
+      exclude:
+        - org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration
+        - org.springframework.boot.kafka.autoconfigure.metrics.KafkaMetricsAutoConfiguration
+  ```
+  (Class names checked in the Spring Boot 4.1.3 jar, `spring-boot-kafka`. With these excluded, `kafka` mode can't start, which is what production wants.) Add a context test for the prod profile that checks no Kafka bean exists.
+
+**Docker chat:** the production compose file has no Kafka service.
 
 ## What each later chat builds
 
 | Chat | Deployment work |
 |---|---|
-| **Prep** | ✅ dependency update + audit and ✅ `.nvmrc` ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)); the `direct` refactor above; Flyway vs `ddl-auto`; prod profile/config (SQL log off, CORS origin `https://worldviewfeed.com`, prod `apiBaseUrl` `https://api.worldviewfeed.com`). Branches in that order |
+| **Prep** | ✅ dependency update + audit and ✅ `.nvmrc` ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)); ✅ the `direct` switch ([decision 19](decisions.md#19-kafkadirect-switch-world-viewmessagingmode-default-direct)); Flyway vs `ddl-auto`; prod profile/config (`mode: direct` + Kafka auto-config excluded, see above; SQL log off, CORS origin `https://worldviewfeed.com`, prod `apiBaseUrl` `https://api.worldviewfeed.com`). Branches in that order |
 | **Docker** | backend Dockerfile (ARM-compatible image), prod compose (Spring + Postgres, no Kafka), Docker log size cap, Spring serving HTTPS from a certificate file |
 | **Deploy + CD** | AWS Budget alert first; EC2 in an IPv6-only subnet, security group open to Cloudflare's IP ranges only; Cloudflare DNS (orange `api`, grey apex) + Origin Certificate + Full (strict); a quick check that IPv4 visitors reach the site; GitHub → Docker Hub workflow + the pull timer (pull, restart, prune); S3 + CloudFront (private bucket, ACM certificate, `index.html` error rule) + GitHub → S3 workflow with OIDC; backup bucket + nightly `pg_dump` + IAM role; prod secrets; path filters (decision 15); Savings Plan after a month |
 
