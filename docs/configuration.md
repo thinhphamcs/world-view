@@ -5,7 +5,7 @@ File: `backend/src/main/resources/application.yaml`. Database credentials come f
 | Key | Value | Notes |
 |-----|-------|-------|
 | `spring.datasource.url` | `jdbc:postgresql://localhost:5432/${POSTGRES_DB}` | creds from `.env` |
-| `spring.jpa.hibernate.ddl-auto` | `update` | Hibernate creates/updates `rss_entry` from the entity on startup. It adds columns but won't add a `NOT NULL` column to a table that already has rows |
+| `spring.jpa.hibernate.ddl-auto` | `validate` | Hibernate checks that `rss_entry` matches the entity and stops the app if not; it never changes the table. **Flyway** creates and changes it (see *Schema (Flyway)* below, [decision 20](decisions.md#20-schema-by-flyway-hibernate-only-validates)) |
 | `spring.kafka.bootstrap-servers` | `localhost:9092` | |
 | `spring.kafka.consumer.group-id` | `world-view-consumer-group` | committed offsets are stored per group |
 | `spring.kafka.consumer.auto-offset-reset` | `earliest` | a **new** consumer group starts from the oldest message; an existing group continues after its committed offset |
@@ -23,6 +23,18 @@ File: `backend/src/main/resources/application.yaml`. Database credentials come f
 
 Kafka broker settings live in `kafka/server.properties` (KRaft, PLAINTEXT on 9092, controller on 9093, internal-topic replication factor 1). See [decisions.md](decisions.md#1-single-kafka-broker-internal-topic-replication-factor-1).
 
+## Schema (Flyway)
+
+The tables come from SQL files in `backend/src/main/resources/db/migration/` (Flyway's default folder, so no setting is needed), not from the entity. Spring Boot runs Flyway on every startup, **before** Hibernate: it runs each file not yet recorded in its own table `flyway_schema_history`, in number order, once per database. Then Hibernate validates.
+
+| File | Creates |
+|---|---|
+| `V1__create_rss_entry.sql` | sequence `rss_entry_seq` (increment 50, matches `allocationSize`) and table `rss_entry` (primary key `id`, unique `link`) |
+
+- Name: capital `V`, version, **two** underscores, description. A file that has run is frozen (checksum); change the schema with a new file, together with the entity change.
+- `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true` was used **once** on the dev database (its table already existed): it records "already at V1" and skips V1. It's not in any YAML on purpose. Never set it in production.
+- No Flyway keys in `application.yaml`: the defaults (folder, `spring.flyway.enabled: true`) are what we want.
+
 
 ## Test profile (`application-test.yaml`)
 
@@ -30,7 +42,7 @@ File: `backend/src/test/resources/application-test.yaml`, turned on by `@ActiveP
 
 | Key | Test value | Why |
 |-----|-----------|-----|
-| `spring.jpa.hibernate.ddl-auto` | `validate` | Hibernate checks that `rss_entry` matches the entity and never changes it. Fails if a column is missing |
+| `spring.jpa.hibernate.ddl-auto` | `validate` | Hibernate checks that `rss_entry` matches the entity and never changes it. Fails if a column is missing. Same as `application.yaml` since [decision 20](decisions.md#20-schema-by-flyway-hibernate-only-validates); kept so the tests never change the schema even if the main file changes |
 | `spring.kafka.listener.auto-startup` | `false` | the `@KafkaListener` container is created (wiring checked) but never connects |
 | `world-view.scheduling.enabled` | `false` | no NPR poll, so nothing is sent to Kafka |
 
