@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import java.util.Map;
 
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,11 +35,20 @@ class WorldViewApplicationTests {
 		// Assert
 		assertInstanceOf(RssEntryProducer.class, publisher);
 	}
+
 	@Test
 	public void consumer_kafkaMode_exists() {
 		// Arrange + Act
 		Map<String, RssEntryConsumer> consumers = context.getBeansOfType(RssEntryConsumer.class);
 		// Assert
 		assertEquals(1, consumers.size());
+	}
+
+	@Test
+	public void flyway_startup_noPendingMigrations() {
+		// Arrange + Act
+		Flyway flyway = context.getBean(Flyway.class);
+		// Assert
+		assertEquals(0, flyway.info().pending().length);
 	}
 }
