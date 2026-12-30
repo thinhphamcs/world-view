@@ -1,0 +1,12 @@
+CREATE SEQUENCE rss_entry_seq
+    START WITH 1
+    INCREMENT BY 50;
+
+CREATE TABLE rss_entry (
+    id BIGINT PRIMARY KEY,
+    link VARCHAR(1024) NOT NULL UNIQUE,
+    published_at TIMESTAMP(6) WITH TIME ZONE NOT NULL,
+    source_name VARCHAR(255) NOT NULL,
+    summary TEXT NOT NULL,
+    title TEXT NOT NULL
+);
