@@ -145,15 +145,35 @@ One-off command without the interactive session: add `-c "..."`:
 docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\d rss_entry"'
 ```
 
-Wipe the dev table (Hibernate recreates it from the entity on next start, `ddl-auto: update`):
+Wipe the dev table. Drop Flyway's history and the sequence **too**, so the next start runs V1 again on an empty database. Dropping only `rss_entry` leaves Flyway thinking "already at V1": it won't recreate the table and `validate` stops the app.
 
 ```bash
-docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DROP TABLE rss_entry;"'
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DROP TABLE rss_entry, flyway_schema_history; DROP SEQUENCE rss_entry_seq;"'
 ```
 
 Notes:
 - Gaps in `id` are normal: the sequence uses `allocationSize = 50`, so each app start reserves a new block of ids.
 - `TEXT` in Postgres has no length limit and costs the same as `VARCHAR`.
+
+### Flyway (schema migrations)
+
+What has Flyway done to this database? (dev database: one `BASELINE` row for version 1)
+
+```bash
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT installed_rank, version, description, type, success FROM flyway_schema_history;"'
+```
+
+The real shape of a table as SQL (no rows, changes nothing), e.g. to write a migration that matches it. Run from the repo root; `-T` keeps the output clean for the file:
+
+```bash
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --schema-only -t "rss_entry*"' > backend/target/schema.sql
+```
+
+In the output only `CREATE TABLE`, `CREATE SEQUENCE` and the `ADD CONSTRAINT` lines matter; `SET …`, `\restrict`, `OWNER TO` are pg_dump housekeeping.
+
+- **Change the schema:** change the entity **and** add `backend/src/main/resources/db/migration/V<next>__<what>.sql` (capital `V`, **two** underscores). Never edit a file that has already run on prod ([decision 20](decisions.md#20-schema-by-flyway-hibernate-only-validates)).
+- **Existing database without Flyway history** (`Found non-empty schema(s) … but no schema history table`): one run with `SPRING_FLYWAY_BASELINE_ON_MIGRATE=true ./run_backend.sh` records "already at V1". Once only, never in a YAML, never in prod.
+- In the log on every start: `Current version of schema "public": N` and `Schema "public" is up to date` (or `Migrating schema "public" to version N` when a new file runs).
 
 ## Kafka
 
@@ -189,7 +209,7 @@ Run from `backend`. Always `./mvnw` (project-pinned, checksum-verified), never a
 
 - `-Dtest` only filters which tests **run**. Maven still **compiles every** test file, so one broken test file blocks all of them.
 - Use `clean` when a result looks suspiciously good (e.g. "Nothing to compile" right after changing a constructor): VS Code compiles in the background and its class files can make Maven skip compiling.
-- **Updating on purpose:** look each version up on [central.sonatype.com](https://central.sonatype.com) with its date; take the newest released **at least two weeks ago**, within the same line (Spring Boot: stay on the current 4.1.x). Change `pom.xml`, then `./mvnw clean` + `./run_test.sh`, then start the app once (Kafka path). Changing the Spring Boot parent also moves Spring, Hibernate, Kafka client, Postgres driver, JUnit, Mockito ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)).
+- **Updating on purpose:** look each version up on [central.sonatype.com](https://central.sonatype.com) with its date (or the plain folder listing, the same server `./mvnw` downloads from: `https://repo.maven.apache.org/maven2/<group with / instead of .>/<artifact>/`, the date is next to each version); take the newest released **at least two weeks ago**, within the same line (Spring Boot: stay on the current 4.1.x). Change `pom.xml`, then `./mvnw clean` + `./run_test.sh`, then start the app once (Kafka path). Changing the Spring Boot parent also moves Spring, Hibernate, Kafka client, Postgres driver, JUnit, Mockito ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)).
 - `WorldViewApplicationTests` starts the real app with the `test` profile: needs Postgres up (and `.env`, so use `./run_test.sh`), no Kafka. Same for `WorldViewApplicationDirectModeTests`.
 - **Run the backend in direct mode** (no Kafka needed, as in production) without editing `application.yaml`: `WORLDVIEW_MESSAGING_MODE=direct ./run_backend.sh`. A variable in front of a command applies to that one run only. Name rule: `.` → `_`, drop `-`, uppercase ([configuration.md](configuration.md)). To keep the log for Claude to read: add `2>&1 | tee target/run.log`.
 - **VS Code rename:** right-click a name → **Rename Symbol** (or fn+F2) renames it *and every caller*. Typing over the name only changes that one spot. Test method names aren't callers, so rename those by hand.

@@ -37,4 +37,3 @@ jobs:
           POSTGRES_USER: fake
           POSTGRES_PASSWORD: fake
           POSTGRES_DB: fake
-          SPRING_JPA_HIBERNATE_DDL_AUTO: update

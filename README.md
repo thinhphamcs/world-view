@@ -2,7 +2,7 @@
 
 [![backend](https://github.com/thinhphamcs/world-view/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/thinhphamcs/world-view/actions/workflows/backend.yml) [![frontend](https://github.com/thinhphamcs/world-view/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/thinhphamcs/world-view/actions/workflows/frontend.yml)
 
-48 backend tests (~98% line coverage, JaCoCo) · 13 frontend tests · run on every PR to `dev` and `main` ([decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down))
+49 backend tests (~98% line coverage, JaCoCo) · 13 frontend tests · run on every PR to `dev` and `main` ([decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down))
 
 ## 1. What this project is
 
@@ -16,7 +16,7 @@ An ad-free, paywall-free news dashboard. RSS news, weather alerts, and trending 
 | RSS parse  | Rome 2.1.0                                               |
 | HTML→text  | jsoup 1.24.1                                             |
 | Messaging  | Apache Kafka 4.3.1 (KRaft mode, single node, no ZooKeeper), local only; `direct` mode without Kafka |
-| Database   | PostgreSQL 16 via Spring Data JPA / Hibernate            |
+| Database   | PostgreSQL 16 via Spring Data JPA / Hibernate; schema by Flyway 12 |
 | Frontend   | Angular 21 (SCSS, no SSR), Vitest for tests, Node 26     |
 | Infra      | Docker Compose                                           |
 
@@ -105,8 +105,9 @@ world-view/
 │       │   ├── entity/RssEntry.java          # JPA entity, table rss_entry
 │       │   └── repository/RssEntryRepository.java  # JpaRepository<RssEntry, Long> + existsByLink + newest-first paged query
 │       ├── main/resources/application.yaml   # see docs/configuration.md
+│       ├── main/resources/db/migration/V1__create_rss_entry.sql  # Flyway: creates rss_entry (decision 20)
 │       └── test/
-│           ├── java/.../WorldViewApplicationTests.java   # contextLoads + kafka-mode beans, "test" profile (needs Postgres up)
+│           ├── java/.../WorldViewApplicationTests.java   # contextLoads + kafka-mode beans + Flyway ran, "test" profile (needs Postgres up)
 │           ├── java/.../WorldViewApplicationDirectModeTests.java  # direct-mode beans: no producer/consumer (needs Postgres up)
 │           ├── java/.../config/WebConfigTest.java            # @WebMvcTest: allowed origin gets the CORS header, others 403
 │           ├── java/.../controller/NewsControllerTest.java   # @WebMvcTest: JSON shape, defaults, 400s (no database)
@@ -172,7 +173,7 @@ Prerequisites: Java 17, Docker Desktop (running), Node for the frontend. Maven i
    ./mvnw test -Dtest=RssEntryMapperTest    # a single test class (no Docker needed for unit tests)
    ```
    Every test run also writes a coverage report: `open target/site/jacoco/index.html` (see [cheatsheet](docs/cheatsheet.md#coverage-report-jacoco)).
-   `contextLoads` runs with the `test` profile: no scheduler, no Kafka listener, and Hibernate only **validates** the schema. It needs the `rss_entry` table to exist, so on a fresh Docker volume run the backend once first. See [decision 7](docs/decisions.md#7-context-test-uses-a-test-profile-no-side-effects).
+   `contextLoads` runs with the `test` profile: no scheduler, no Kafka listener, and Hibernate only **validates** the schema. The table itself comes from Flyway, which runs first, also on a fresh Docker volume. See [decision 7](docs/decisions.md#7-context-test-uses-a-test-profile-no-side-effects) and [decision 20](docs/decisions.md#20-schema-by-flyway-hibernate-only-validates).
 5. Start the frontend (with the backend running, so the list has data):
    ```bash
    cd frontend
@@ -209,7 +210,7 @@ Rough order. Each item maps to one branch.
      - ✅ **`chore/dependency-update`**: npm and Maven updated with a two-week cool-down, audited, plus `.nvmrc`. See [decision 17](docs/decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps).
      - ✅ **`chore/project-cleanup`**: backend moved from `backend/world-view/` to `backend/`, Java package `net.thinhpham.world_view` → `com.worldviewfeed`, docs use the real domain `worldviewfeed.com`. See [decision 18](docs/decisions.md#18-project-cleanup-backend-in-backend-package-comworldviewfeed-domain-worldviewfeedcom).
      - ✅ **`feature/direct-messaging`**: the `kafka` / `direct` switch (`world-view.messaging.mode`, default `direct`), save logic in `RssEntryService`, tests for both paths. See [decision 19](docs/decisions.md#19-kafkadirect-switch-world-viewmessagingmode-default-direct).
-     - **`chore/flyway`**: schema migrations (if chosen) instead of `ddl-auto`.
+     - ✅ **`chore/flyway`**: the schema comes from Flyway SQL files (`V1__create_rss_entry.sql`), Hibernate only validates; CI's `ddl-auto` override removed. See [decision 20](docs/decisions.md#20-schema-by-flyway-hibernate-only-validates).
      - **`chore/prod-config`**: prod profile (`mode: direct`, Kafka auto-config off), CORS origin, prod `apiBaseUrl`.
    - **Docker**: backend Dockerfile, prod compose without Kafka.
    - **Deploy + CD**: AWS and Cloudflare setup, GitHub → Docker Hub (backend) and GitHub → S3 (frontend).
