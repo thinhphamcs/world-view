@@ -2,7 +2,7 @@
 
 [![backend](https://github.com/thinhphamcs/world-view/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/thinhphamcs/world-view/actions/workflows/backend.yml) [![frontend](https://github.com/thinhphamcs/world-view/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/thinhphamcs/world-view/actions/workflows/frontend.yml)
 
-49 backend tests (~98% line coverage, JaCoCo) · 13 frontend tests · run on every PR to `dev` and `main` ([decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down))
+54 backend tests (~98% line coverage, JaCoCo) · 13 frontend tests · run on every PR to `dev` and `main` ([decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down))
 
 ## 1. What this project is
 
@@ -105,10 +105,12 @@ world-view/
 │       │   ├── entity/RssEntry.java          # JPA entity, table rss_entry
 │       │   └── repository/RssEntryRepository.java  # JpaRepository<RssEntry, Long> + existsByLink + newest-first paged query
 │       ├── main/resources/application.yaml   # see docs/configuration.md
+│       ├── main/resources/application-prod.yaml  # prod profile: direct, Kafka auto-config off, SQL log off, prod CORS (decision 21)
 │       ├── main/resources/db/migration/V1__create_rss_entry.sql  # Flyway: creates rss_entry (decision 20)
 │       └── test/
 │           ├── java/.../WorldViewApplicationTests.java   # contextLoads + kafka-mode beans + Flyway ran, "test" profile (needs Postgres up)
 │           ├── java/.../WorldViewApplicationDirectModeTests.java  # direct-mode beans: no producer/consumer (needs Postgres up)
+│           ├── java/.../WorldViewApplicationProdProfileTests.java # prod + test profiles: direct, no Kafka beans, prod CORS + SQL log (needs Postgres up)
 │           ├── java/.../config/WebConfigTest.java            # @WebMvcTest: allowed origin gets the CORS header, others 403
 │           ├── java/.../controller/NewsControllerTest.java   # @WebMvcTest: JSON shape, defaults, 400s (no database)
 │           ├── java/.../dto/RssEntryDtoTest.java
@@ -127,7 +129,7 @@ world-view/
     ├── .npmrc                 # ignore-scripts=true (no install-time code from packages)
     ├── .nvmrc                 # Node major version (26), also read by CI
     └── src/
-        ├── environments/      # apiBaseUrl: '' (prod, same origin) / http://localhost:8080 (development)
+        ├── environments/      # apiBaseUrl: https://api.worldviewfeed.com (prod build) / http://localhost:8080 (ng serve, ng test)
         └── app/
             ├── app.ts|html|scss       # shell: header (logo + source tabs) + <router-outlet />
             ├── app.routes.ts          # /news/npr → NewsList, /soon → ComingSoon; '' and unknown → /news/npr
@@ -166,6 +168,11 @@ Prerequisites: Java 17, Docker Desktop (running), Node for the frontend. Maven i
    WORLDVIEW_MESSAGING_MODE=direct ./run_backend.sh
    ```
    See [decision 19](docs/decisions.md#19-kafkadirect-switch-world-viewmessagingmode-default-direct).
+   To run with **all** production settings (the `prod` profile: direct, no Kafka beans, quiet SQL log, CORS only for `https://worldviewfeed.com`), still on your local Postgres:
+   ```bash
+   SPRING_PROFILES_ACTIVE=prod ./run_backend.sh
+   ```
+   The dev frontend can't call it while it runs like this (CORS). See [decision 21](docs/decisions.md#21-prod-profile-application-prodyaml-turned-on-by-spring_profiles_activeprod).
 4. Run the backend tests. Postgres must be up for `contextLoads` and `RssEntryRepositoryTest` (Kafka isn't needed).
    ```bash
    cd backend
@@ -206,11 +213,11 @@ Rough order. Each item maps to one branch.
 9. **Deploy**. Rough order, about one chat each:
    - ✅ **`chore/ci-pipeline`**: GitHub Actions runs backend and frontend tests on every PR. See [decision 15](docs/decisions.md#15-ci-with-github-actions-two-workflows-tests-only-locked-down).
    - ✅ **`chore/cost-review`**: AWS EC2 `t4g.micro` (IPv6 only, behind Cloudflare) running Spring Boot + Postgres in Docker, frontend on S3 + CloudFront, Hybrid (no Kafka in prod), pull-based deploys, ~$54/year plus the domain. See [decision 16](docs/decisions.md#16-production-aws-ec2-ipv6-only-behind-cloudflare-frontend-on-s3--cloudfront-hybrid-54year) and [docs/deployment.md](docs/deployment.md).
-   - **Prep** (next), five branches in this order:
+   - ✅ **Prep**, five branches in this order:
      - ✅ **`chore/dependency-update`**: npm and Maven updated with a two-week cool-down, audited, plus `.nvmrc`. See [decision 17](docs/decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps).
      - ✅ **`chore/project-cleanup`**: backend moved from `backend/world-view/` to `backend/`, Java package `net.thinhpham.world_view` → `com.worldviewfeed`, docs use the real domain `worldviewfeed.com`. See [decision 18](docs/decisions.md#18-project-cleanup-backend-in-backend-package-comworldviewfeed-domain-worldviewfeedcom).
      - ✅ **`feature/direct-messaging`**: the `kafka` / `direct` switch (`world-view.messaging.mode`, default `direct`), save logic in `RssEntryService`, tests for both paths. See [decision 19](docs/decisions.md#19-kafkadirect-switch-world-viewmessagingmode-default-direct).
      - ✅ **`chore/flyway`**: the schema comes from Flyway SQL files (`V1__create_rss_entry.sql`), Hibernate only validates; CI's `ddl-auto` override removed. See [decision 20](docs/decisions.md#20-schema-by-flyway-hibernate-only-validates).
-     - **`chore/prod-config`**: prod profile (`mode: direct`, Kafka auto-config off), CORS origin, prod `apiBaseUrl`.
-   - **Docker**: backend Dockerfile, prod compose without Kafka.
+     - ✅ **`chore/prod-config`**: `application-prod.yaml` (`direct`, Kafka auto-config off, SQL log off, CORS `https://worldviewfeed.com`), turned on by `SPRING_PROFILES_ACTIVE=prod`; prod `apiBaseUrl` `https://api.worldviewfeed.com`. See [decision 21](docs/decisions.md#21-prod-profile-application-prodyaml-turned-on-by-spring_profiles_activeprod).
+   - **Docker** (next): backend Dockerfile, prod compose without Kafka.
    - **Deploy + CD**: AWS and Cloudflare setup, GitHub → Docker Hub (backend) and GitHub → S3 (frontend).
