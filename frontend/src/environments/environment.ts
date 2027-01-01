@@ -1,1 +1,1 @@
-export const environment = { apiBaseUrl: '' };
+export const environment = { apiBaseUrl: 'https://api.worldviewfeed.com' };

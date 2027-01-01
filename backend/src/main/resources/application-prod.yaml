@@ -1,0 +1,15 @@
+world-view:
+  messaging:
+    mode: direct
+  cors:
+    allowed-origins: https://worldviewfeed.com
+
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration
+      - org.springframework.boot.kafka.autoconfigure.metrics.KafkaMetricsAutoConfiguration
+
+logging:
+  level:
+    org.hibernate.SQL: info

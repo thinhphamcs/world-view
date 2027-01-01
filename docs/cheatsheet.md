@@ -210,8 +210,9 @@ Run from `backend`. Always `./mvnw` (project-pinned, checksum-verified), never a
 - `-Dtest` only filters which tests **run**. Maven still **compiles every** test file, so one broken test file blocks all of them.
 - Use `clean` when a result looks suspiciously good (e.g. "Nothing to compile" right after changing a constructor): VS Code compiles in the background and its class files can make Maven skip compiling.
 - **Updating on purpose:** look each version up on [central.sonatype.com](https://central.sonatype.com) with its date (or the plain folder listing, the same server `./mvnw` downloads from: `https://repo.maven.apache.org/maven2/<group with / instead of .>/<artifact>/`, the date is next to each version); take the newest released **at least two weeks ago**, within the same line (Spring Boot: stay on the current 4.1.x). Change `pom.xml`, then `./mvnw clean` + `./run_test.sh`, then start the app once (Kafka path). Changing the Spring Boot parent also moves Spring, Hibernate, Kafka client, Postgres driver, JUnit, Mockito ([decision 17](decisions.md#17-pre-deploy-dependency-update-two-week-cool-down-on-both-sides-no-major-jumps)).
-- `WorldViewApplicationTests` starts the real app with the `test` profile: needs Postgres up (and `.env`, so use `./run_test.sh`), no Kafka. Same for `WorldViewApplicationDirectModeTests`.
+- `WorldViewApplicationTests` starts the real app with the `test` profile: needs Postgres up (and `.env`, so use `./run_test.sh`), no Kafka. Same for `WorldViewApplicationDirectModeTests` and `WorldViewApplicationProdProfileTests` (`prod` + `test` profiles).
 - **Run the backend in direct mode** (no Kafka needed, as in production) without editing `application.yaml`: `WORLDVIEW_MESSAGING_MODE=direct ./run_backend.sh`. A variable in front of a command applies to that one run only. Name rule: `.` → `_`, drop `-`, uppercase ([configuration.md](configuration.md)). To keep the log for Claude to read: add `2>&1 | tee target/run.log`.
+- **Run the backend with the prod profile** (all prod settings: direct, no Kafka beans, quiet SQL, prod CORS; still the local database): `SPRING_PROFILES_ACTIVE=prod ./run_backend.sh`. Kafka can be stopped (`docker compose stop kafka`, back with `docker compose start kafka`). Check the log for `The following 1 profile is active: "prod"`. The dev frontend gets CORS errors while it runs like this ([decision 21](decisions.md#21-prod-profile-application-prodyaml-turned-on-by-spring_profiles_activeprod)).
 - **VS Code rename:** right-click a name → **Rename Symbol** (or fn+F2) renames it *and every caller*. Typing over the name only changes that one spot. Test method names aren't callers, so rename those by hand.
 - Reading a test log: the thread name in `[...]` tells you who logged. `[main]` = the test itself (e.g. unit tests calling `checkForNewEntries()` with mocks); `[scheduling-1]` = the real `@Scheduled` scheduler. Background threads can log **after** a test finishes, so their lines show up in the terminal but not in `target/surefire-reports/`.
 
@@ -231,6 +232,7 @@ npm audit                      # installed versions vs known security advisories
 npm test -- --watch=false      # run Vitest once (without the flag it watches; q or Ctrl+C to stop)
 npm start                      # dev server on http://localhost:4200, rebuilds on every save
 npx ng build                   # one-off production build into dist/ (checks everything compiles)
+grep -rl "api.worldviewfeed.com" dist/   # after a build: which file has the prod API URL (expect one main-*.js)
 npx prettier --write src       # format all files under src/ (2 → 4 spaces, quotes, blank lines)
 npx prettier --check src       # only report unformatted files, change nothing
 ```
@@ -266,6 +268,13 @@ With the backend running (`./run_backend.sh`):
 curl "http://localhost:8080/api/news"                    # page 0, 20 stories, newest first
 curl "http://localhost:8080/api/news?page=1&limit=5"     # second page of 5
 curl -i "http://localhost:8080/api/news?limit=30"        # -i shows the status line: 400 (max is 25)
+```
+
+**CORS check** (what a browser on that origin would get; `-D file` saves the response headers, `-o /dev/null` drops the body):
+
+```bash
+curl -s -o /dev/null -D target/cors.txt -H "Origin: https://worldviewfeed.com" "http://localhost:8080/api/news?limit=1"
+cat target/cors.txt    # allowed: 200 + Access-Control-Allow-Origin; not allowed: 403, no such header
 ```
 
 - Quote the URL: an unquoted `&` makes the shell run the command in the background.
